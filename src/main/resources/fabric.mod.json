@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "rsi_vanilla",
+  "version": "${version}",
+  "name": "RM Resonant Storage",
+  "description": "Resonant Storage for vanilla Minecraft: bind chests and all vanilla workstations, then plan and craft any recipe from JEI with custom craft amounts, recursive crafting and shulker box support.",
+  "authors": [
+    "Huanghuang"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.huanghuang.rsiv.RsiVanillaMod"
+    ],
+    "client": [
+      "com.huanghuang.rsiv.client.RsiVanillaClient"
+    ],
+    "jei_mod_plugin": [
+      "com.huanghuang.rsiv.client.jei.RsiJeiPlugin"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "jei": ">=32.0.0"
+  }
+}

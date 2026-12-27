@@ -1,0 +1,110 @@
+# RM Resonant Storage (rsi_vanilla) 1.2.0
+
+以 RS Integration（1.20.1 Forge）的「机器绑定 + JEI 合成方案界面」玩法为灵感，
+为 **Minecraft 26.4 / Fabric Loader 0.20.1 / Java 25** 全新编写的纯原版版本。
+
+- 不添加任何物品、方块或配方（原 mod 的娃娃、磁盘、终端等全部移除）。
+- 不依赖 RS（Refined Storage）、精妙背包等任何模组，只需要 Fabric API，并可选依赖 JEI。
+- 已构建并安装：
+  - 26.4 实例：`D:\minecraft\.minecraft\versions\26.4-Fabric 0.20.1\mods\rm_resonant_storage-1.2.0.jar`
+  - 桌面副本：`C:\Users\dell\Desktop\rm_resonant_storage-1.2.0.jar`
+  - 原 `rs_integration-1.6.3.2.jar` 未做任何改动。
+
+## English
+
+**RM Resonant Storage** is a vanilla-friendly storage & crafting automation mod for **Minecraft 26.4 (Fabric)**.
+Bind chests and vanilla workstations into a network, press the **「+」** button next to any JEI recipe to open the **Crafting Plan** screen, pick how many crafts you want, review required materials / stock and crafting steps, choose the output destination, then confirm to craft recursively.
+
+- No new items, blocks, recipes or world content — vanilla only.
+- Requires **Fabric API**; **JEI** is optional (needed for the「+」button and plan screen).
+- Bind blocks with `B` (or `/rsiv near`); list bindings with `N` or `/rsiv list`.
+- Materials come from bound containers **and shulker boxes carried in your inventory** (ender chests excluded).
+- Output goes to your inventory by default, or to a carried shulker box when selected.
+- Supported recipes: crafting table, furnace, blast furnace, smoker, campfire, stonecutter, smithing table, brewing stand.
+- Build: JDK 25 + Gradle 9.9.4+ → `gradle build` (see `build.gradle`). Development self-tests: `-Drsi.selftest=true` (server) and `-Drsi.clientcheck=true` (client).
+- License: **MIT**.
+
+## 玩法
+
+### 1. 绑定方块（无物品，全靠按键 / 命令）
+
+| 操作 | 说明 |
+| --- | --- |
+| `B`（默认按键，可在「控制 → 游戏」里改） | 对准方块切换绑定 / 解绑 |
+| `N`（默认按键） | 在聊天栏列出当前维度的绑定 |
+| `/rsiv bind` / `/rsiv unbind` / `/rsiv toggle` | 绑定 / 解绑 / 切换准星看向的方块 |
+| `/rsiv near [半径]` | 批量绑定周围（默认 8，最大 16 格）所有箱子和工作方块 |
+| `/rsiv list` / `/rsiv status` / `/rsiv clear` | 查看列表 / 统计 / 清空网络 |
+
+可绑定的方块：
+
+- **储物**：箱子、陷阱箱、木桶、潜影盒等所有原版容器（双箱会两半一起绑定，共 54 格）。
+- **工作方块**：工作台、熔炉、高炉、烟熏炉、营火/灵魂营火、切石机、锻造台、酿造台、
+  铁砧（含受损变种）、砂轮、织布机、制图台、制箭台、堆肥桶、炼药锅、讲台。
+- 附魔台不参与绑定（已从可绑定列表中移除）。
+
+绑定数据保存在世界存档（`rsi_vanilla:network`），方块被破坏时自动解绑，失效绑定在使用时自动清理。
+
+### 2. JEI 小加号 → 合成方案界面
+
+JEI 配方页会像原版共振存储一样在每个配方旁显示一个 **「+」小加号**，点击后打开 **合成方案界面**：
+
+- **自定义次数**：`-` / `+` 按钮、直接输入数字（1–256）、或点「最大」一键填入当前材料最多可合成的次数。
+- **所需材料（需要/库存）**：列出该次数下要消耗的材料、数量以及当前库存（绑定容器 + 身上潜影盒合计），
+  足够显示绿色，不足显示红色；多余的中间产物/容器返还物单独统计。
+- **合成步骤**：按顺序列出每一步用到的工作方块图标、产物与总数量。
+- **产物去向**：默认「玩家背包」，可点击切换为「身上的潜影盒」；界面会提示当前携带的潜影盒数量及是否放得下。
+- **状态行**：显示「正在计算…」「材料充足，可以合成」或具体失败原因（缺箱子/缺工作方块/缺材料/缺燃料/配方不支持等）。
+- **合成 / 取消**：点「合成」才真正执行；按 Esc 返回 JEI 界面。
+
+点击「合成」后服务端会：
+
+1. 从所有已绑定容器 **以及玩家背包里携带的潜影盒** 中取料（不含末影箱，玩家主背包里的散装物品不参与）；
+2. 缺少的中间材料按配方树**递归合成**（例如点铁镐：自动熔炼粗铁 → 合成木板 → 木棍 → 铁镐）；
+3. 熔炉类按 26.4 的 `cooking_fuel` 数据组件计算燃烧时间（优先烧煤/炭等高效燃料，不会先烧原木），
+   酿造台需要烈焰粉，营火无需燃料；
+4. 产物放入所选去向（默认玩家背包；选择潜影盒时优先放进身上的潜影盒，放不下再进背包 → 绑定容器 → 掉落），
+   多余中间产物和容器返还物（桶、玻璃瓶等）回填到绑定容器；
+5. 材料不足、缺燃料、缺工作方块时在聊天栏/动作栏给出明确原因。
+
+支持的配方类型（对应已绑定的工作方块，界面步骤中会显示其图标）：
+
+| 工作方块 | 配方 |
+| --- | --- |
+| 工作台 | 有序 / 无序 / 染色转换（如染色收纳袋）/ 原版特殊合成配方 |
+| 熔炉、高炉、烟熏炉 | 烧炼 / 高炉 / 烟熏配方 |
+| 营火 / 灵魂营火 | 营火烹饪 |
+| 切石机 | 切石配方 |
+| 锻造台 | 锻造升级 + 盔甲纹饰 |
+| 酿造台 | 酿造配方（水瓶 → 粗制药水 → 各种药水等） |
+
+说明：铁砧、砂轮、织布机、制图台等可以绑定并计入网络，但它们没有「配方表驱动」的合成动作，
+因此 JEI 里不会出现「+」按钮；锻造台已完整支持（绑定、JEI「+」按钮、合成方案步骤、实际锻造均通过自测）。
+
+## 构建 / 自测
+
+环境：JDK 25（`D:\JDK\25`）、Gradle 9.9.4、Fabric Loom 1.20.2、MC 26.4、Fabric API 0.170.1+26.4.1、JEI 32.5.0.18（本地 libs 仅作开发期 runtimeOnly）。
+
+```bash
+gradle build            # 产物：build/libs/rm_resonant_storage-1.2.0.jar
+```
+
+本仓库自带两套可选自测（生产环境不会自动触发）：
+
+- 服务端集成自测：`gradle runServer` 且 JVM 参数 `-Drsi.selftest=true`
+  （真实服务端世界内验证 17 种工作方块/容器分类与绑定、附魔台不可绑定、双箱、存档编解码、存储读写、
+  潜影盒取放料、合成方案预览/最大次数/产物去向数据、锻造台方案步骤，以及工作台/熔炉/高炉/烟熏炉/营火/
+  切石机/锻造台/酿造台/染色转换/递归铁镐链/失败原因等断言）。
+- 客户端 JEI 自测：`gradle runClient` 且 `-Drsi.clientcheck=true`，进入带绑定的存档后为 8 类 JEI 配方
+  真实创建布局并校验「+」按钮（含 16×16 图标尺寸检查）、提示、合成方案界面打开、自定义次数改 2、产物去向切换、
+  确认合成并关闭界面（合成台配方 + 熔炉配方各跑一遍真实网络往返），铁砧配方确认不出按钮。
+
+最近一次结果：服务端 **149 通过 / 0 失败**，客户端 **62 通过 / 0 失败**。
+
+## 开源协议
+
+本项目采用 **MIT License**（见 [LICENSE](LICENSE)）。
+
+- 玩法灵感来自 Huanghuang 的 RS Integration；本仓库的 26.4 Fabric 代码、语言文本、界面与「+」按钮图标（运行时由代码绘制）均为本版本新写，不包含原模组的代码或贴图资源。
+- 不包含任何 Mojang / Microsoft 的官方代码、音频、模型或纹理资源。
+- 仓库不附带 `libs/` 下的 JEI / mezz_config 开发期 jar，也不会将它们打包进模组。

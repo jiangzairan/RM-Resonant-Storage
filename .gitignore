@@ -1,0 +1,21 @@
+# Gradle / build outputs
+.gradle/
+build/
+out/
+
+# Local dev runtime
+run/
+libs/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# Logs and local junk
+*.log
+.DS_Store
+Thumbs.db
