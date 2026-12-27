@@ -1,33 +1,11 @@
 # RM Resonant Storage (rsi_vanilla) 1.2.0
 
-以 RS Integration（1.20.1 Forge）的「机器绑定 + JEI 合成方案界面」玩法为灵感，
-为 **Minecraft 26.4 / Fabric Loader 0.20.1 / Java 25** 全新编写的纯原版版本。
-
-- 不添加任何物品、方块或配方（原 mod 的娃娃、磁盘、终端等全部移除）。
-- 不依赖 RS（Refined Storage）、精妙背包等任何模组，只需要 Fabric API，并可选依赖 JEI。
-- 已构建并安装：
-  - 26.4 实例：`D:\minecraft\.minecraft\versions\26.4-Fabric 0.20.1\mods\rm_resonant_storage-1.2.0.jar`
-  - 桌面副本：`C:\Users\dell\Desktop\rm_resonant_storage-1.2.0.jar`
-  - 原 `rs_integration-1.6.3.2.jar` 未做任何改动。
-
+以 RS Integration（1.20.1 Forge）的「机器绑定 + JEI 合成方案界面」
 ## English
-
-**RM Resonant Storage** is a vanilla-friendly storage & crafting automation mod for **Minecraft 26.4 (Fabric)**.
-Bind chests and vanilla workstations into a network, press the **「+」** button next to any JEI recipe to open the **Crafting Plan** screen, pick how many crafts you want, review required materials / stock and crafting steps, choose the output destination, then confirm to craft recursively.
-
-- No new items, blocks, recipes or world content — vanilla only.
-- Requires **Fabric API**; **JEI** is optional (needed for the「+」button and plan screen).
-- Bind blocks with `B` (or `/rsiv near`); list bindings with `N` or `/rsiv list`.
-- Materials come from bound containers **and shulker boxes carried in your inventory** (ender chests excluded).
-- Output goes to your inventory by default, or to a carried shulker box when selected.
-- Supported recipes: crafting table, furnace, blast furnace, smoker, campfire, stonecutter, smithing table, brewing stand.
-- Build: JDK 25 + Gradle 9.9.4+ → `gradle build` (see `build.gradle`). Development self-tests: `-Drsi.selftest=true` (server) and `-Drsi.clientcheck=true` (client).
-- License: **MIT**.
+RM Resonant Storage** is a vanilla-friendly storage & crafting automation mod
 
 ## 玩法
-
 ### 1. 绑定方块（无物品，全靠按键 / 命令）
-
 | 操作 | 说明 |
 | --- | --- |
 | `B`（默认按键，可在「控制 → 游戏」里改） | 对准方块切换绑定 / 解绑 |
