@@ -1,4 +1,4 @@
-# RM Resonant Storage (rsi_vanilla) 1.2.0
+# RM Resonant Storage (rsi_vanilla)
 
 以 RS Integration（1.20.1 Forge）的「机器绑定 + JEI 合成方案界面」
 ## English
