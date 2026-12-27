@@ -1,11 +1,30 @@
 # RM Resonant Storage (rsi_vanilla)
 
-以 RS Integration（1.20.1 Forge）的「机器绑定 + JEI 合成方案界面」
+以 RS Integration（1.20.1 Forge）的「机器绑定 + JEI 合成方案界面」玩法为灵感，
+为 **Minecraft 26.4 / Fabric Loader 0.20.1 / Java 25** 全新编写的纯原版版本。
+
+- 不添加任何物品、方块或配方（原 mod 的娃娃、磁盘、终端等全部移除）。
+- 不依赖 RS（Refined Storage）、精妙背包等任何模组，只需要 Fabric API，并可选依赖 JEI。
+
 ## English
-RM Resonant Storage** is a vanilla-friendly storage & crafting automation mod
+
+**RM Resonant Storage** is a vanilla-friendly storage & crafting automation mod for **Minecraft 26.4 (Fabric)**.
+Bind chests and vanilla workstations into a network, press the **「+」** button next to any JEI recipe to open the **Crafting Plan** screen, pick how many crafts you want, review required materials / stock and crafting steps, choose the output destination, then confirm to craft recursively.
+
+- No new items, blocks, recipes or world content — vanilla only.
+- Requires **Fabric API**; **JEI** is optional (needed for the「+」button and plan screen).
+- Bind blocks with `B` (or `/rsiv near`); list bindings with `N` or `/rsiv list`.
+- Materials come from bound containers **and shulker boxes carried in your inventory** (ender chests excluded).
+- Output goes to your inventory by default, or to a carried shulker box when selected.
+- Supported recipes: crafting table, furnace, blast furnace, smoker, campfire, stonecutter, smithing table, brewing stand.
+- Build: JDK 25 + Gradle 9.9.4+ → `gradle build` (see `build.gradle`). Development self-tests: `-Drsi.selftest=true` (server) and `-Drsi.clientcheck=true` (client).
+- Independent project, **not affiliated with or endorsed by RS Integration or its author**; inspired by its gameplay only, with no code or assets from RS Integration (https://github.com/Elten-huanghuang/rs_integration).
+- License: **MIT**.
 
 ## 玩法
+
 ### 1. 绑定方块（无物品，全靠按键 / 命令）
+
 | 操作 | 说明 |
 | --- | --- |
 | `B`（默认按键，可在「控制 → 游戏」里改） | 对准方块切换绑定 / 解绑 |
@@ -64,7 +83,7 @@ JEI 配方页会像原版共振存储一样在每个配方旁显示一个 **「+
 环境：JDK 25（`D:\JDK\25`）、Gradle 9.9.4、Fabric Loom 1.20.2、MC 26.4、Fabric API 0.170.1+26.4.1、JEI 32.5.0.18（本地 libs 仅作开发期 runtimeOnly）。
 
 ```bash
-gradle build            # 产物：build/libs/rm_resonant_storage-1.2.0.jar
+gradle build            # 产物：build/libs/rm_resonant_storage-1.2.1.jar
 ```
 
 本仓库自带两套可选自测（生产环境不会自动触发）：
@@ -79,10 +98,11 @@ gradle build            # 产物：build/libs/rm_resonant_storage-1.2.0.jar
 
 最近一次结果：服务端 **149 通过 / 0 失败**，客户端 **62 通过 / 0 失败**。
 
-## 开源协议
+## 开源协议与声明
 
-本项目采用 **MIT License**（见 [LICENSE](LICENSE)）。
+本项目采用 **MIT License**（见 [LICENSE](LICENSE)），版权人：jiangzairan。
 
-- 玩法灵感来自 Huanghuang 的 RS Integration；本仓库的 26.4 Fabric 代码、语言文本、界面与「+」按钮图标（运行时由代码绘制）均为本版本新写，不包含原模组的代码或贴图资源。
+- **独立性声明**：RM Resonant Storage 是独立重写项目，与 [RS Integration](https://github.com/Elten-huanghuang/rs_integration)（作者 Elten-huanghuang / Huanghuang）**没有隶属、合作或背书关系**；仅在玩法创意上受其启发，未使用原模组的代码、贴图、音频、模型或其他资源。原模组采用「All Rights Reserved + 公共 API 互操作许可」，本项目未使用其公共 API，也不包含其任何源码或素材。
+- 本仓库的 26.4 Fabric 代码、语言文本、界面与「+」按钮图标（运行时由代码绘制）均为本版本新写；仓库不附带 `libs/` 下的 JEI / mezz_config 开发期 jar，也不会将它们打包进模组。
 - 不包含任何 Mojang / Microsoft 的官方代码、音频、模型或纹理资源。
-- 仓库不附带 `libs/` 下的 JEI / mezz_config 开发期 jar，也不会将它们打包进模组。
+- 若原模组作者认为本项目有不妥之处，请通过 GitHub Issues 联系，我们会及时处理。
