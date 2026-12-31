@@ -1,5 +1,6 @@
 package com.jiangzairan.rsiv.client;
 
+import com.jiangzairan.rsiv.client.gui.ControlCenterScreen;
 import com.jiangzairan.rsiv.client.gui.CraftPlanScreen;
 import com.jiangzairan.rsiv.network.RsiPayloads;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -32,6 +33,8 @@ public class RsiVanillaClient implements ClientModInitializer {
                         ClientNetworkState.setSummary(payload.storageCount(), payload.stationMask())));
         ClientPlayNetworking.registerGlobalReceiver(RsiPayloads.PlanResponse.TYPE, (payload, context) ->
                 context.client().execute(() -> CraftPlanScreen.deliver(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(RsiPayloads.UiData.TYPE, (payload, context) ->
+                context.client().execute(() -> ControlCenterScreen.deliver(payload)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientNetworkState.reset());
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -46,7 +49,9 @@ public class RsiVanillaClient implements ClientModInitializer {
                 ClientPlayNetworking.send(new RsiPayloads.BindRequest(pos, true));
             }
             while (listKey.consumeClick()) {
-                ClientPlayNetworking.send(new RsiPayloads.ListRequest());
+                if (client.gui.screen() == null) {
+                    client.setScreenAndShow(new ControlCenterScreen());
+                }
             }
         });
     }

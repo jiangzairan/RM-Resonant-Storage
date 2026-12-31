@@ -364,29 +364,35 @@ public final class CraftService {
             return;
         }
 
-        // 2. Deliver the crafted result: chosen destination first, then player inventory, storage, ground.
-        ItemStack remainingOutput = rootResult.copy();
-        if (destination == OutputDestination.SHULKER_BOX) {
-            int left = storage.insertIntoShulkers(remainingOutput);
-            remainingOutput.setCount(left);
-        }
-        if (!remainingOutput.isEmpty()) {
-            player.getInventory().add(remainingOutput);
-            if (!remainingOutput.isEmpty()) {
-                int left = storage.insert(remainingOutput);
-                if (left > 0) {
-                    ItemStack dropped = remainingOutput.copyWithCount(left);
-                    player.drop(dropped, false, Prediction.SERVER_ONLY);
+        // 2. Deliver the crafted result in stack-sized chunks (64-bit safe for huge craft counts).
+        long remainingChunks = (long) plan.rootResult().getCount() * plan.rootCrafts();
+        ItemStack template = plan.rootResult().copyWithCount(1);
+        int maxStack = Math.max(1, template.getMaxStackSize());
+        while (remainingChunks > 0L) {
+            int chunk = (int) Math.min(remainingChunks, maxStack);
+            remainingChunks -= chunk;
+            ItemStack part = template.copyWithCount(chunk);
+            if (destination == OutputDestination.SHULKER_BOX) {
+                int left = storage.insertIntoShulkers(part);
+                part.setCount(left);
+            }
+            if (!part.isEmpty()) {
+                player.getInventory().add(part);
+                if (!part.isEmpty()) {
+                    int left = storage.insert(part);
+                    if (left > 0) {
+                        player.drop(part.copyWithCount(left), false, Prediction.SERVER_ONLY);
+                    }
                 }
             }
         }
 
+        long totalCount = (long) plan.rootResult().getCount() * plan.rootCrafts();
         Component name = rootResult.getHoverName();
-        player.sendOverlayMessage(Component.translatable("rsi_vanilla.msg.crafted",
-                name, rootResult.getCount()));
+        player.sendOverlayMessage(Component.translatable("rsi_vanilla.msg.crafted", name, totalCount));
         if (plan.totalCrafts() > 1 || plan.steps().size() > 1) {
             player.sendSystemMessage(Component.translatable("rsi_vanilla.msg.crafted_chat",
-                    name, rootResult.getCount(), plan.totalCrafts(),
+                    name, totalCount, plan.totalCrafts(),
                     plan.steps().size()).withStyle(ChatFormatting.GREEN));
         }
     }
@@ -423,7 +429,7 @@ public final class CraftService {
             storage.insert(entry.getKey().prototype().copyWithCount(surplus));
         }
         ItemStack out = plan.rootResult().copy();
-        out.setCount(plan.rootResult().getCount() * plan.rootCrafts());
+        out.setCount((int) Math.min(Integer.MAX_VALUE, (long) plan.rootResult().getCount() * plan.rootCrafts()));
         return out;
     }
 

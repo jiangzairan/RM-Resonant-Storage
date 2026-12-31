@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,8 +42,10 @@ public final class CraftJobManager {
         final Stock buffer;
         final List<JobStep> steps;
         final ItemStack rootTemplate;
+        final String ownerName;
         final long rootCount;
         final List<Surplus> surplus;
+        final Map<ItemKey, Long> fuelPool = new LinkedHashMap<>();
         final Component resultName;
         final long totalTicks;
         final long totalCraftsAll;
@@ -52,7 +55,7 @@ public final class CraftJobManager {
         boolean done;
 
         Job(UUID playerId, ServerLevel level, RsiPayloads.CraftRequest request, Stock buffer, List<JobStep> steps,
-            ItemStack rootTemplate, long rootCount, List<Surplus> surplus, Component resultName,
+            ItemStack rootTemplate, String ownerName, long rootCount, List<Surplus> surplus, Component resultName,
             long totalTicks, long totalCraftsAll) {
             this.playerId = playerId;
             this.level = level;
@@ -60,6 +63,7 @@ public final class CraftJobManager {
             this.buffer = buffer;
             this.steps = steps;
             this.rootTemplate = rootTemplate;
+            this.ownerName = ownerName;
             this.rootCount = rootCount;
             this.surplus = surplus;
             this.resultName = resultName;
@@ -79,11 +83,17 @@ public final class CraftJobManager {
     public static void schedule(ServerPlayer player, RsiPayloads.CraftRequest request, CraftPlan plan,
                                 Stock buffer, long durationTicks) {
         List<JobStep> steps = new ArrayList<>();
+        Map<ItemKey, Long> fuelPool = new LinkedHashMap<>();
         long totalCrafts = 0L;
         for (CraftPlan.Step s : plan.steps()) {
             steps.add(new JobStep(s.info().kind, s.info().station, s.crafts(), s.result().copy(),
                     CraftTiming.stepTicks(s.info()), copyStacks(s.inputs()), copyStacks(s.fuel())));
             totalCrafts += s.crafts();
+            for (ItemStack fuel : s.fuel()) {
+                if (!fuel.isEmpty()) {
+                    fuelPool.merge(ItemKey.of(fuel), (long) fuel.getCount(), Long::sum);
+                }
+            }
         }
         List<Surplus> surplus = new ArrayList<>();
         for (Map.Entry<ItemKey, Integer> entry : plan.after().view().entrySet()) {
@@ -94,8 +104,10 @@ public final class CraftJobManager {
         }
         ItemStack template = plan.rootResult().copyWithCount(1);
         long rootCount = (long) plan.rootResult().getCount() * plan.rootCrafts();
-        Job job = new Job(player.getUUID(), player.level(), request, buffer, steps, template, rootCount, surplus,
+        Job job = new Job(player.getUUID(), player.level(), request, buffer, steps, template,
+                player.getScoreboardName(), rootCount, surplus,
                 plan.rootResult().getHoverName(), durationTicks, totalCrafts);
+        job.fuelPool.putAll(fuelPool);
         JOBS.add(job);
         Component msg = Component.translatable("rsi_vanilla.job.started", job.resultName, rootCount,
                 CraftTiming.secondsText(durationTicks));
@@ -144,10 +156,12 @@ public final class CraftJobManager {
         while (job.stepIndex < job.steps.size()) {
             JobStep step = job.steps.get(job.stepIndex);
             if (job.machine == null) {
-                consumeStepMaterials(job.buffer, step);
+                consumeStepInputs(job.buffer, step);
                 if (CraftTiming.isTimed(step.kind)) {
-                    job.machine = JobMachines.create(level, step);
+                    job.machine = JobMachines.create(level, step, job.fuelPool, job.buffer);
                     if (job.machine == null) {
+                        // No usable machine: complete this step logically and account its fuel normally.
+                        consumeStepFuel(job.buffer, step);
                         job.buffer.add(ItemKey.of(step.result), (long) step.result.getCount() * step.crafts);
                         job.stepIndex++;
                         continue;
@@ -174,7 +188,7 @@ public final class CraftJobManager {
         job.done = true;
     }
 
-    private static void consumeStepMaterials(Stock buffer, JobStep step) {
+    private static void consumeStepInputs(Stock buffer, JobStep step) {
         for (ItemStack input : step.inputs) {
             if (input.isEmpty()) {
                 continue;
@@ -182,9 +196,12 @@ public final class CraftJobManager {
             long amount = (long) input.getCount() * step.crafts;
             buffer.removeLong(ItemKey.of(input), amount);
         }
+    }
+
+    private static void consumeStepFuel(Stock buffer, JobStep step) {
         for (ItemStack fuel : step.fuel) {
             if (!fuel.isEmpty()) {
-                buffer.removeLong(ItemKey.of(fuel), 1L);
+                buffer.removeLong(ItemKey.of(fuel), fuel.getCount());
             }
         }
     }
@@ -203,42 +220,44 @@ public final class CraftJobManager {
 
     private static void deliver(ServerPlayer player, Job job) {
         BindingManager.Resolved resolved = BindingManager.resolve(job.level, NetworkData.get(job.level.getServer()));
-        StorageView storage = StorageView.of(job.level, resolved.storage(), player);
+        StorageView storage = player != null
+                ? StorageView.of(job.level, resolved.storage(), player)
+                : StorageView.of(job.level, resolved.storage());
         OutputDestination destination = OutputDestination.byOrdinal(job.request.destination());
 
+        // The job buffer is the single source of truth for everything the job still owns:
+        // the crafted product plus leftovers / unused fuel. Take the product out first so it is
+        // delivered exactly once and never duplicated into the storage containers as well.
+        ItemKey rootKey = ItemKey.of(job.rootTemplate);
+        job.buffer.removeLong(rootKey, job.rootCount);
         long remaining = job.rootCount;
         int maxStack = Math.max(1, job.rootTemplate.getMaxStackSize());
         while (remaining > 0L) {
             int chunk = (int) Math.min(remaining, maxStack);
             remaining -= chunk;
-            deliverStack(player, storage, destination, job.rootTemplate.copyWithCount(chunk));
+            deliverStack(player, job, storage, destination, job.rootTemplate.copyWithCount(chunk));
         }
+
+        // Leftovers: whatever is still in the buffer (extra intermediates, unused fuel, returned
+        // machine items) and the net surplus planned for this job (which also covers crafting
+        // remainders that have no physical step) go back to the bound storage once.
+        Map<ItemKey, Long> extras = new LinkedHashMap<>();
         for (Surplus entry : job.surplus) {
-            long amount = entry.amount();
-            int max = Math.max(1, entry.key().prototype().getMaxStackSize());
-            while (amount > 0L) {
-                int chunk = (int) Math.min(amount, max);
-                amount -= chunk;
-                ItemStack part = entry.key().prototype().copyWithCount(chunk);
-                int left = storage.insert(part);
-                if (left > 0) {
-                    giveFallback(player, storage, part.copyWithCount(left));
-                }
-            }
+            extras.merge(entry.key(), entry.amount(), Long::sum);
         }
         for (Map.Entry<ItemKey, Integer> entry : job.buffer.view().entrySet()) {
+            extras.merge(entry.getKey(), (long) entry.getValue(), Math::max);
+        }
+        for (Map.Entry<ItemKey, Long> entry : extras.entrySet()) {
             long amount = entry.getValue();
             int max = Math.max(1, entry.getKey().prototype().getMaxStackSize());
             while (amount > 0L) {
                 int chunk = (int) Math.min(amount, max);
                 amount -= chunk;
-                ItemStack part = entry.getKey().prototype().copyWithCount(chunk);
-                int left = storage.insert(part);
-                if (left > 0) {
-                    giveFallback(player, storage, part.copyWithCount(left));
-                }
+                insertExtra(player, job, storage, entry.getKey().prototype().copyWithCount(chunk));
             }
         }
+        job.buffer.clear();
 
         Component name = job.resultName;
         player.sendOverlayMessage(Component.translatable("rsi_vanilla.msg.crafted", name, job.rootCount));
@@ -248,13 +267,16 @@ public final class CraftJobManager {
         }
     }
 
-    private static void deliverStack(ServerPlayer player, StorageView storage, OutputDestination destination,
+    private static void deliverStack(ServerPlayer player, Job job, StorageView storage, OutputDestination destination,
                                      ItemStack part) {
         if (destination == OutputDestination.SHULKER_BOX) {
             int left = storage.insertIntoShulkers(part);
             part.setCount(left);
         }
-        if (!part.isEmpty()) {
+        if (part.isEmpty()) {
+            return;
+        }
+        if (player != null) {
             player.getInventory().add(part);
             if (!part.isEmpty()) {
                 int left = storage.insert(part);
@@ -262,17 +284,38 @@ public final class CraftJobManager {
                     player.drop(part.copyWithCount(left), false, Prediction.SERVER_ONLY);
                 }
             }
+        } else {
+            int left = storage.insert(part);
+            if (left > 0) {
+                dropAt(job, part.copyWithCount(left));
+            }
         }
     }
 
-    private static void giveFallback(ServerPlayer player, StorageView storage, ItemStack part) {
-        player.getInventory().add(part);
-        if (!part.isEmpty()) {
-            int left = storage.insert(part);
-            if (left > 0) {
-                player.drop(part.copyWithCount(left), false, Prediction.SERVER_ONLY);
-            }
+    /** Returns leftover / surplus items to the bound storage; falls back to the player when full. */
+    private static void insertExtra(ServerPlayer player, Job job, StorageView storage, ItemStack part) {
+        int left = storage.insert(part);
+        if (left <= 0) {
+            return;
         }
+        ItemStack rest = part.copyWithCount(left);
+        if (player != null) {
+            player.getInventory().add(rest);
+            if (!rest.isEmpty()) {
+                player.drop(rest, false, Prediction.SERVER_ONLY);
+            }
+        } else {
+            dropAt(job, rest);
+        }
+    }
+
+    private static void dropAt(Job job, ItemStack stack) {
+        if (stack.isEmpty()) {
+            return;
+        }
+        BlockPos pos = job.level.getRespawnData().pos();
+        ItemEntity entity = new ItemEntity(job.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, stack);
+        job.level.addFreshEntity(entity);
     }
 
     // ------------------------------------------------------------------
@@ -334,5 +377,24 @@ public final class CraftJobManager {
 
     public static int activeCount() {
         return JOBS.size();
+    }
+
+    /** Snapshot for the control center UI. */
+    public static List<RsiPayloads.UiJob> snapshotJobs() {
+        List<RsiPayloads.UiJob> list = new ArrayList<>();
+        for (Job job : JOBS) {
+            int percent;
+            long remaining;
+            if (job.done) {
+                percent = 100;
+                remaining = 0L;
+            } else {
+                percent = job.totalTicks <= 0L ? 0 : (int) Math.min(99L, job.elapsedTicks * 100L / job.totalTicks);
+                remaining = Math.max(0L, job.totalTicks - job.elapsedTicks);
+            }
+            list.add(new RsiPayloads.UiJob(job.rootTemplate.copyWithCount(1), job.rootCount, percent, remaining,
+                    job.ownerName));
+        }
+        return list;
     }
 }

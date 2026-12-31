@@ -1,6 +1,6 @@
 {
   "key.rsi_vanilla.bind": "Bind / Unbind Targeted Block",
-  "key.rsi_vanilla.list": "Show Resonant Network",
+  "key.rsi_vanilla.list": "Open Crafting Center",
   "rsi_vanilla.station.crafting_table": "Crafting Table",
   "rsi_vanilla.station.furnace": "Furnace",
   "rsi_vanilla.station.blast_furnace": "Blast Furnace",
@@ -80,5 +80,22 @@
   "rsi_vanilla.plan.cancel": "Cancel",
   "rsi_vanilla.plan.ready_eta": "Materials ready, click Craft to start (~%s s)",
   "rsi_vanilla.job.started": "Crafting started: %s x%s, materials loaded into machines (~%s s)",
-  "rsi_vanilla.job.progress": "Processing %s: %s%% (~%s s left)"
+  "rsi_vanilla.job.progress": "Processing %s: %s%% (~%s s left)",
+  "rsi_vanilla.ui.title": "Resonant Crafting Center",
+  "rsi_vanilla.ui.tab.bindings": "Bound Blocks (%s)",
+  "rsi_vanilla.ui.tab.jobs": "In Progress (%s)",
+  "rsi_vanilla.ui.summary": "%s containers · %s workstation types · %s active jobs",
+  "rsi_vanilla.ui.bindings.storage_header": "Storage Containers (%s)",
+  "rsi_vanilla.ui.bindings.station_header": "Workstations (%s)",
+  "rsi_vanilla.ui.bindings.empty": "Nothing bound yet: look at a block and press B",
+  "rsi_vanilla.ui.jobs.empty": "No crafting jobs in progress",
+  "rsi_vanilla.ui.job.count": "%s x%s",
+  "rsi_vanilla.ui.job.remaining": "~%s s left · %s%%",
+  "rsi_vanilla.ui.coords": "(%s, %s, %s)",
+  "rsi_vanilla.ui.status.lit": "Working",
+  "rsi_vanilla.ui.status.idle": "Idle",
+  "rsi_vanilla.ui.refresh": "Refresh",
+  "rsi_vanilla.ui.close": "Close",
+  "rsi_vanilla.ui.footer_hint": "Press N to open this screen · Press B to bind/unbind",
+  "rsi_vanilla.ui.scroll_hint": "Scroll to see everything"
 }

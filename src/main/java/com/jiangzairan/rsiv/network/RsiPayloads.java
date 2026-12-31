@@ -220,6 +220,80 @@ public final class RsiPayloads {
         }
     }
 
+    /** Client -> server: request the control center UI snapshot. */
+    public record UiRequest() implements CustomPacketPayload {
+        public static final Type<UiRequest> TYPE = new Type<>(id("ui_request"));
+        public static final UiRequest INSTANCE = new UiRequest();
+        public static final StreamCodec<RegistryFriendlyByteBuf, UiRequest> CODEC = StreamCodec.unit(INSTANCE);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** One bound block row in the control center UI. station == -1 means a storage container. */
+    public record UiBinding(ItemStack icon, int station, int x, int y, int z) {
+    }
+
+    /** One active crafting job row in the control center UI. */
+    public record UiJob(ItemStack result, long totalCount, int percent, long remainingTicks, String owner) {
+    }
+
+    /** Server -> client: snapshot for the control center UI (bound blocks + active jobs). */
+    public record UiData(List<UiBinding> bindings, List<UiJob> jobs) implements CustomPacketPayload {
+        public static final Type<UiData> TYPE = new Type<>(id("ui_data"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UiData> CODEC = StreamCodec.of(UiData::write, UiData::read);
+
+        private static void write(RegistryFriendlyByteBuf buf, UiData value) {
+            buf.writeVarInt(value.bindings.size());
+            for (UiBinding b : value.bindings) {
+                ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, b.icon());
+                buf.writeVarInt(b.station());
+                buf.writeVarInt(b.x());
+                buf.writeVarInt(b.y());
+                buf.writeVarInt(b.z());
+            }
+            buf.writeVarInt(value.jobs.size());
+            for (UiJob j : value.jobs) {
+                ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, j.result());
+                buf.writeLong(j.totalCount());
+                buf.writeVarInt(j.percent());
+                buf.writeLong(j.remainingTicks());
+                buf.writeUtf(j.owner());
+            }
+        }
+
+        private static UiData read(RegistryFriendlyByteBuf buf) {
+            int bc = buf.readVarInt();
+            List<UiBinding> bindings = new ArrayList<>(bc);
+            for (int i = 0; i < bc; i++) {
+                ItemStack icon = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
+                int station = buf.readVarInt();
+                int x = buf.readVarInt();
+                int y = buf.readVarInt();
+                int z = buf.readVarInt();
+                bindings.add(new UiBinding(icon, station, x, y, z));
+            }
+            int jc = buf.readVarInt();
+            List<UiJob> jobs = new ArrayList<>(jc);
+            for (int i = 0; i < jc; i++) {
+                ItemStack result = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
+                long total = buf.readLong();
+                int percent = buf.readVarInt();
+                long remaining = buf.readLong();
+                String owner = buf.readUtf();
+                jobs.add(new UiJob(result, total, percent, remaining, owner));
+            }
+            return new UiData(bindings, jobs);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /**
      * Client -> server: execute exactly {@code crafts} operations of the recipe.
      * {@code extras} carries concrete stacks for synthetic recipes (brewing potion input + reagent).

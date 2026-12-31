@@ -131,12 +131,66 @@ public final class CraftPlanner {
         if (result == null || result.isEmpty()) {
             return null;
         }
+        List<CraftPlan.Step> merged = mergeTimedSteps(state.steps);
         int total = 0;
-        for (CraftPlan.Step step : state.steps) {
+        for (CraftPlan.Step step : merged) {
             total += step.crafts();
         }
         return new CraftPlan(root, crafts, result.copy(), before, state.stock.copy(),
-                List.copyOf(state.steps), total);
+                List.copyOf(merged), total);
+    }
+
+    /**
+     * Per-slot recipe solving produces one timed step per ingredient slot (for example three
+     * separate "smelt 1 raw iron" steps for an iron pickaxe). Merging consecutive identical timed
+     * steps lets a single furnace run them as one continuous batch, which matches the banked fuel
+     * accounting and keeps the physical machine executor in sync.
+     */
+    private static List<CraftPlan.Step> mergeTimedSteps(List<CraftPlan.Step> steps) {
+        List<CraftPlan.Step> out = new ArrayList<>(steps.size());
+        for (CraftPlan.Step step : steps) {
+            if (!out.isEmpty()) {
+                CraftPlan.Step merged = tryMergeStep(out.get(out.size() - 1), step);
+                if (merged != null) {
+                    out.set(out.size() - 1, merged);
+                    continue;
+                }
+            }
+            out.add(step);
+        }
+        return out;
+    }
+
+    private static CraftPlan.Step tryMergeStep(CraftPlan.Step a, CraftPlan.Step b) {
+        if (a.info() != b.info() || !CraftTiming.isTimed(a.info().kind)) {
+            return null;
+        }
+        if (a.result().getCount() != b.result().getCount()
+                || !ItemStack.isSameItemSameComponents(a.result(), b.result())) {
+            return null;
+        }
+        if (a.inputs().size() != b.inputs().size()) {
+            return null;
+        }
+        for (int i = 0; i < a.inputs().size(); i++) {
+            ItemStack x = a.inputs().get(i);
+            ItemStack y = b.inputs().get(i);
+            if (x.getCount() != y.getCount() || !ItemStack.isSameItemSameComponents(x, y)) {
+                return null;
+            }
+        }
+        long crafts = (long) a.crafts() + b.crafts();
+        if (crafts > Integer.MAX_VALUE) {
+            return null;
+        }
+        List<ItemStack> fuel = new ArrayList<>();
+        for (ItemStack stack : a.fuel()) {
+            mergeFuel(fuel, stack, stack.getCount());
+        }
+        for (ItemStack stack : b.fuel()) {
+            mergeFuel(fuel, stack, stack.getCount());
+        }
+        return new CraftPlan.Step(a.info(), (int) crafts, a.result().copy(), copyStacks(a.inputs()), fuel);
     }
 
     // ------------------------------------------------------------------
@@ -177,7 +231,7 @@ public final class CraftPlanner {
         }
         List<ItemStack> fuelUsed = new ArrayList<>();
         boolean fuelOk = switch (info.kind.fuelType) {
-            case COOKING -> ensureBurnTicks(cookingTicks(info) * crafts, depth, fuelUsed);
+            case COOKING -> ensureBurnTicks(cookingTicks(info) * crafts, depth, fuelUsed, true);
             case BREWING -> true;
             case NONE -> true;
         };
@@ -601,7 +655,7 @@ public final class CraftPlanner {
         }
         List<ItemStack> fuelUsed = new ArrayList<>();
         Snapshot outer = snapshot();
-        if (!ensureBrewUses(crafts, depth, fuelUsed)) {
+        if (!ensureBrewUses(crafts, depth, fuelUsed, true)) {
             restore(outer);
             return null;
         }
@@ -675,12 +729,12 @@ public final class CraftPlanner {
         }
     }
 
-    private boolean ensureBrewUses(int crafts, int depth, List<ItemStack> fuelUsed) {
-        if (cur.brewUses >= crafts) {
+    private boolean ensureBrewUses(int crafts, int depth, List<ItemStack> fuelUsed, boolean bank) {
+        if (bank && cur.brewUses >= crafts) {
             cur.brewUses -= crafts;
             return true;
         }
-        int deficit = crafts - cur.brewUses;
+        long deficit = bank ? (long) crafts - cur.brewUses : crafts;
         while (deficit > 0) {
             FuelChoice choice = pickFuel(deficit, true);
             if (choice == null) {
@@ -688,14 +742,20 @@ public final class CraftPlanner {
                 return false;
             }
             cur.stock.remove(choice.key, 1);
-            fuelUsed.add(choice.key.prototype());
-            cur.brewUses += choice.value;
+            mergeFuel(fuelUsed, choice.key.prototype());
+            if (bank) {
+                cur.brewUses += choice.value;
+                deficit = (long) crafts - cur.brewUses;
+            } else {
+                deficit -= choice.value;
+            }
             if (choice.remainder != null) {
                 cur.stock.add(ItemKey.of(choice.remainder), 1);
             }
-            deficit = crafts - cur.brewUses;
         }
-        cur.brewUses -= crafts;
+        if (bank) {
+            cur.brewUses -= crafts;
+        }
         return true;
     }
 
@@ -703,15 +763,15 @@ public final class CraftPlanner {
     // Fuel handling
     // ------------------------------------------------------------------
 
-    private boolean ensureBurnTicks(long ticks, int depth, List<ItemStack> fuelUsed) {
+    private boolean ensureBurnTicks(long ticks, int depth, List<ItemStack> fuelUsed, boolean bank) {
         if (ticks <= 0) {
             return true;
         }
-        if (cur.fuelTicks >= ticks) {
+        if (bank && cur.fuelTicks >= ticks) {
             cur.fuelTicks -= ticks;
             return true;
         }
-        long deficit = ticks - cur.fuelTicks;
+        long deficit = bank ? ticks - cur.fuelTicks : ticks;
         while (deficit > 0) {
             FuelChoice choice = pickFuel(deficit, false);
             if (choice == null) {
@@ -719,14 +779,20 @@ public final class CraftPlanner {
                 return false;
             }
             cur.stock.remove(choice.key, 1);
-            fuelUsed.add(choice.key.prototype());
-            cur.fuelTicks += choice.value;
+            mergeFuel(fuelUsed, choice.key.prototype());
+            if (bank) {
+                cur.fuelTicks += choice.value;
+                deficit = ticks - cur.fuelTicks;
+            } else {
+                deficit -= choice.value;
+            }
             if (choice.remainder != null) {
                 cur.stock.add(ItemKey.of(choice.remainder), 1);
             }
-            deficit = ticks - cur.fuelTicks;
         }
-        cur.fuelTicks -= ticks;
+        if (bank) {
+            cur.fuelTicks -= ticks;
+        }
         return true;
     }
 
@@ -892,6 +958,23 @@ public final class CraftPlanner {
         if (failure == null || depth > failure.depth || (depth == failure.depth && priority > failure.priority)) {
             failure = new Failure(type, item == null ? ItemStack.EMPTY : item.copy(), station, depth, priority);
         }
+    }
+
+    private static void mergeFuel(List<ItemStack> fuelUsed, ItemStack one) {
+        mergeFuel(fuelUsed, one, 1);
+    }
+
+    private static void mergeFuel(List<ItemStack> fuelUsed, ItemStack one, int amount) {
+        if (one.isEmpty() || amount <= 0) {
+            return;
+        }
+        for (ItemStack existing : fuelUsed) {
+            if (ItemStack.isSameItemSameComponents(existing, one)) {
+                existing.setCount(existing.getCount() + amount);
+                return;
+            }
+        }
+        fuelUsed.add(one.copyWithCount(amount));
     }
 
     private static List<ItemStack> copyStacks(List<ItemStack> stacks) {

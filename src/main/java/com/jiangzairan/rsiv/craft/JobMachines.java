@@ -20,37 +20,41 @@ import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt;
 
-import java.util.ArrayDeque;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * Physical machine executors for timed crafting jobs: items are really inserted into the bound
- * furnace / blast furnace / smoker / campfire / brewing stand blocks, vanilla ticks them, and
- * the finished outputs are collected back into the job buffer.
+ * Physical machine executors for timed crafting jobs: items and fuel are really inserted into the
+ * bound furnace / blast furnace / smoker / campfire / brewing stand blocks, vanilla ticks them,
+ * and finished outputs are collected back into the job buffer.
+ *
+ * <p>Item conservation rules: every item that was taken from the job buffer but is not actually
+ * burned / brewed / cooked is returned to the buffer when the step finishes or is aborted, so no
+ * fuel or ingredient is silently destroyed when a bulk job ends early.</p>
  */
 final class JobMachines {
     private JobMachines() {
     }
 
     interface Machine {
-        /** @return true when this step has fully completed (all outputs collected). */
         boolean tick(ServerLevel level, Stock buffer);
 
-        /** Pulls any remaining items out of the stations back into the buffer and clears the slots. */
         void abort(ServerLevel level, Stock buffer);
     }
 
     private record Station(BlockPos pos, Container container, BlockEntity entity) {
     }
 
-    static Machine create(ServerLevel level, JobStep step) {
+    static Machine create(ServerLevel level, JobStep step, Map<ItemKey, Long> fuelPool, Stock buffer) {
         return switch (step.kind) {
-            case SMELTING, BLASTING, SMOKING -> new FurnaceMachine(level, step);
+            case SMELTING, BLASTING, SMOKING -> new FurnaceMachine(level, step, fuelPool, buffer);
             case CAMPFIRE -> new CampfireMachine(level, step);
-            case BREWING -> new BrewMachine(level, step);
+            case BREWING -> new BrewMachine(level, step, fuelPool, buffer);
             default -> null;
         };
     }
@@ -121,8 +125,68 @@ final class JobMachines {
     }
 
     private static void addLogicalOutput(Stock buffer, JobStep step, long remainingOutputs) {
-        if (remainingOutputs > 0) {
+        if (remainingOutputs > 0L) {
             buffer.add(ItemKey.of(step.result), remainingOutputs);
+        }
+    }
+
+    private static void addGrouped(List<ItemStack> list, ItemStack proto, long count) {
+        if (count <= 0L) {
+            return;
+        }
+        for (ItemStack existing : list) {
+            if (ItemStack.isSameItemSameComponents(existing, proto)) {
+                existing.setCount((int) Math.min(Integer.MAX_VALUE, (long) existing.getCount() + count));
+                return;
+            }
+        }
+        list.add(proto.copyWithCount((int) Math.min(Integer.MAX_VALUE, count)));
+    }
+
+    /** Takes one stack (up to max stack size) of the next fuel in the grouped map; null when empty. */
+    private static ItemStack nextGrouped(Map<ItemKey, Long> grouped) {
+        Iterator<Map.Entry<ItemKey, Long>> iterator = grouped.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<ItemKey, Long> entry = iterator.next();
+            long count = entry.getValue();
+            if (count <= 0L) {
+                iterator.remove();
+                continue;
+            }
+            ItemStack proto = entry.getKey().prototype();
+            int max = Math.max(1, Math.min(64, proto.getMaxStackSize()));
+            int n = (int) Math.min(count, max);
+            entry.setValue(count - n);
+            if (entry.getValue() <= 0L) {
+                iterator.remove();
+            }
+            return proto.copyWithCount(n);
+        }
+        return null;
+    }
+
+    /** Gives back fuel items that were reserved from the job pool but never used. */
+    private static void returnTaken(List<ItemStack> taken, Map<ItemKey, Long> fuelPool, Stock buffer) {
+        for (ItemStack fuel : taken) {
+            if (fuel.isEmpty()) {
+                continue;
+            }
+            ItemKey key = ItemKey.of(fuel);
+            fuelPool.merge(key, (long) fuel.getCount(), Long::sum);
+            buffer.add(key, (long) fuel.getCount());
+        }
+    }
+
+    /** Gives back a fuel share that was reserved from the pool but not handed to any station. */
+    private static void returnShare(Map<ItemKey, Long> share, Map<ItemKey, Long> fuelPool, Stock buffer) {
+        if (share == null) {
+            return;
+        }
+        for (Map.Entry<ItemKey, Long> entry : share.entrySet()) {
+            if (entry.getValue() != null && entry.getValue() > 0L) {
+                fuelPool.merge(entry.getKey(), entry.getValue(), Long::sum);
+                buffer.add(entry.getKey(), entry.getValue());
+            }
         }
     }
 
@@ -147,7 +211,7 @@ final class JobMachines {
             final BlockPos pos;
             final Container c;
             long inputRemaining;
-            final Deque<ItemStack> fuelQueue = new ArrayDeque<>();
+            final Map<ItemKey, Long> fuel = new LinkedHashMap<>();
             boolean dead;
 
             St(BlockPos pos, Container c) {
@@ -156,96 +220,150 @@ final class JobMachines {
             }
         }
 
-        FurnaceMachine(ServerLevel level, JobStep step) {
+        FurnaceMachine(ServerLevel level, JobStep step, Map<ItemKey, Long> fuelPool, Stock buffer) {
             this.step = step;
             this.cookTicks = (int) Math.max(1L, step.ticksPerCraft);
             this.resultCount = Math.max(1, step.result.getCount());
             this.totalExpected = (long) step.crafts * resultCount;
             this.inputTemplate = step.inputs.isEmpty() ? ItemStack.EMPTY : step.inputs.get(0).copyWithCount(1);
-            if (inputTemplate.isEmpty() || step.fuel.isEmpty()) {
+            if (inputTemplate.isEmpty()) {
                 return;
             }
             List<Station> usable = new ArrayList<>();
             for (Station s : findStations(level, step.station)) {
-                if (s.container() != null && isEmpty(s.container())) {
-                    usable.add(s);
+                Container c = s.container();
+                if (c == null || c.getContainerSize() < 3) {
+                    continue;
                 }
+                if (!c.getItem(INPUT).isEmpty() || !c.getItem(OUTPUT).isEmpty()) {
+                    // Never mix our batch with items the player left in the input / output slot.
+                    continue;
+                }
+                ItemStack existingFuel = c.getItem(FUEL);
+                if (!existingFuel.isEmpty() && burnTicks(level, existingFuel) <= 0) {
+                    // An unburnable item blocks the fuel slot, so vanilla would never light up.
+                    continue;
+                }
+                // A furnace that already holds burnable fuel (a very common player setup) is fine:
+                // the leftover fuel is returned to the network when the step ends.
+                usable.add(s);
             }
             if (usable.isEmpty()) {
                 return;
             }
-            // Fuel items (one entry per consumed fuel item).
-            List<ItemStack> fuelItems = new ArrayList<>();
-            List<Integer> burns = new ArrayList<>();
-            for (ItemStack fuel : step.fuel) {
-                ItemStack one = fuel.copyWithCount(1);
-                fuelItems.add(one);
-                burns.add(Math.max(0, burnTicks(level, one)));
-            }
-            int maxK = Math.min(usable.size(), fuelItems.size());
-            int chosenK = 0;
-            List<Deque<ItemStack>> queues = null;
-            List<Integer> totals = null;
-            for (int k = maxK; k >= 1; k--) {
-                List<Deque<ItemStack>> tryQueues = new ArrayList<>();
-                List<Integer> tryTotals = new ArrayList<>();
-                for (int i = 0; i < k; i++) {
-                    tryQueues.add(new ArrayDeque<>());
-                    tryTotals.add(0);
+            // Take enough whole fuel items from the job fuel pool to cover this step's cooking ticks.
+            long ticksNeeded = (long) step.crafts * cookTicks;
+            List<ItemStack> taken = new ArrayList<>();
+            long burnSum = 0L;
+            while (burnSum < ticksNeeded) {
+                ItemKey bestKey = null;
+                int bestBurn = 0;
+                for (Map.Entry<ItemKey, Long> entry : fuelPool.entrySet()) {
+                    if (entry.getValue() == null || entry.getValue() <= 0L) {
+                        continue;
+                    }
+                    int burn = burnTicks(level, entry.getKey().prototype());
+                    if (burn > bestBurn) {
+                        bestBurn = burn;
+                        bestKey = entry.getKey();
+                    }
                 }
-                for (int i = 0; i < fuelItems.size(); i++) {
-                    int best = 0;
-                    for (int j = 1; j < k; j++) {
-                        if (tryTotals.get(j) < tryTotals.get(best)) {
-                            best = j;
+                if (bestKey == null || bestBurn <= 0) {
+                    returnTaken(taken, fuelPool, buffer);
+                    return; // not enough fuel -> fallback logical
+                }
+                long avail = fuelPool.getOrDefault(bestKey, 0L);
+                long need = Math.min(avail, (ticksNeeded - burnSum + bestBurn - 1L) / bestBurn);
+                if (need <= 0L) {
+                    returnTaken(taken, fuelPool, buffer);
+                    return;
+                }
+                addGrouped(taken, bestKey.prototype(), need);
+                fuelPool.put(bestKey, avail - need);
+                buffer.removeLong(bestKey, need);
+                burnSum += need * bestBurn;
+            }
+            long fuelItemCount = 0L;
+            for (ItemStack fuel : taken) {
+                fuelItemCount += fuel.getCount();
+            }
+            int maxK = (int) Math.min(usable.size(), fuelItemCount);
+            int chosenK = 0;
+            List<Map<ItemKey, Long>> chosenShare = null;
+            List<Long> chosenCapacity = null;
+            for (int k = maxK; k >= 1; k--) {
+                List<Map<ItemKey, Long>> shares = new ArrayList<>();
+                long[] stationBurn = new long[k];
+                for (int i = 0; i < k; i++) {
+                    shares.add(new LinkedHashMap<>());
+                }
+                for (ItemStack fuel : taken) {
+                    ItemKey key = ItemKey.of(fuel);
+                    int burn = burnTicks(level, fuel);
+                    long count = fuel.getCount();
+                    long base = count / k;
+                    long rem = count % k;
+                    for (int i = 0; i < k; i++) {
+                        long share = base + (i < rem ? 1L : 0L);
+                        if (share > 0L) {
+                            shares.get(i).merge(key, share, Long::sum);
+                            stationBurn[i] += share * burn;
                         }
                     }
-                    tryQueues.get(best).addLast(fuelItems.get(i));
-                    tryTotals.set(best, tryTotals.get(best) + burns.get(i));
                 }
-                long capacity = 0;
-                for (int total : tryTotals) {
-                    capacity += total / cookTicks;
+                long[] capacity = new long[k];
+                long sumCapacity = 0L;
+                for (int i = 0; i < k; i++) {
+                    capacity[i] = stationBurn[i] / cookTicks;
+                    sumCapacity += capacity[i];
                 }
-                if (capacity >= step.crafts) {
+                if (sumCapacity >= step.crafts) {
                     chosenK = k;
-                    queues = tryQueues;
-                    totals = tryTotals;
+                    chosenShare = shares;
+                    chosenCapacity = new ArrayList<>();
+                    for (long c : capacity) {
+                        chosenCapacity.add(c);
+                    }
                     break;
                 }
             }
             if (chosenK == 0) {
+                returnTaken(taken, fuelPool, buffer);
                 return;
             }
             long remaining = step.crafts;
-            for (int i = 0; i < chosenK && remaining > 0; i++) {
-                long capacity = totals.get(i) / cookTicks;
-                long assign = Math.min(capacity, remaining);
-                if (assign <= 0) {
+            for (int i = 0; i < chosenK; i++) {
+                long assign = remaining > 0L ? Math.min(chosenCapacity.get(i), remaining) : 0L;
+                if (assign <= 0L) {
+                    // This station is not needed: give its fuel share back instead of burning it.
+                    returnShare(chosenShare.get(i), fuelPool, buffer);
                     continue;
                 }
                 St st = new St(usable.get(i).pos(), usable.get(i).container());
                 st.inputRemaining = assign;
-                st.fuelQueue.addAll(queues.get(i));
+                st.fuel.putAll(chosenShare.get(i));
                 remaining -= assign;
                 stations.add(st);
-                feed(level, st);
+                feed(st);
             }
         }
 
-        private boolean feed(ServerLevel level, St st) {
+        private boolean feed(St st) {
             boolean changed = false;
             Container c = st.c;
-            if (c.getItem(INPUT).isEmpty() && st.inputRemaining > 0) {
+            if (c.getItem(INPUT).isEmpty() && st.inputRemaining > 0L) {
                 int max = Math.max(1, Math.min(64, inputTemplate.getMaxStackSize()));
                 int n = (int) Math.min(st.inputRemaining, max);
                 c.setItem(INPUT, inputTemplate.copyWithCount(n));
                 st.inputRemaining -= n;
                 changed = true;
             }
-            if (c.getItem(FUEL).isEmpty() && !st.fuelQueue.isEmpty()) {
-                c.setItem(FUEL, st.fuelQueue.pollFirst());
-                changed = true;
+            if (c.getItem(FUEL).isEmpty()) {
+                ItemStack next = nextGrouped(st.fuel);
+                if (next != null) {
+                    c.setItem(FUEL, next);
+                    changed = true;
+                }
             }
             if (changed) {
                 c.setChanged();
@@ -256,7 +374,7 @@ final class JobMachines {
         @Override
         public boolean tick(ServerLevel level, Stock buffer) {
             if (produced >= totalExpected) {
-                clearAll(level);
+                finish(level, buffer);
                 return true;
             }
             if (stations.isEmpty()) {
@@ -280,10 +398,10 @@ final class JobMachines {
                     st.c.setItem(OUTPUT, ItemStack.EMPTY);
                     st.c.setChanged();
                 }
-                feed(level, st);
+                feed(st);
             }
             if (produced >= totalExpected) {
-                clearAll(level);
+                finish(level, buffer);
                 return true;
             }
             boolean anyAlive = false;
@@ -296,21 +414,33 @@ final class JobMachines {
             if (!anyAlive) {
                 addLogicalOutput(buffer, step, Math.max(0L, totalExpected - produced));
                 produced = totalExpected;
-                clearAll(level);
+                finish(level, buffer);
                 return true;
             }
             return false;
         }
 
-        private void clearAll(ServerLevel level) {
+        /**
+         * Ends the step: unlit fuel still waiting in the fuel map and whole items left in the
+         * input / fuel / output slots are returned to the job buffer instead of being destroyed.
+         */
+        private void finish(ServerLevel level, Stock buffer) {
             for (St st : stations) {
+                for (Map.Entry<ItemKey, Long> entry : st.fuel.entrySet()) {
+                    if (entry.getValue() != null && entry.getValue() > 0L) {
+                        buffer.add(entry.getKey(), entry.getValue());
+                    }
+                }
+                st.fuel.clear();
                 if (st.dead) {
                     continue;
                 }
                 if (level.getBlockEntity(st.pos) == st.c) {
                     boolean changed = false;
                     for (int slot : new int[]{INPUT, FUEL, OUTPUT}) {
-                        if (!st.c.getItem(slot).isEmpty()) {
+                        ItemStack stack = st.c.getItem(slot);
+                        if (!stack.isEmpty()) {
+                            buffer.add(stack.copy());
                             st.c.setItem(slot, ItemStack.EMPTY);
                             changed = true;
                         }
@@ -324,27 +454,7 @@ final class JobMachines {
 
         @Override
         public void abort(ServerLevel level, Stock buffer) {
-            for (St st : stations) {
-                if (st.dead) {
-                    continue;
-                }
-                BlockEntity be = level.getBlockEntity(st.pos);
-                if (be != st.c) {
-                    continue;
-                }
-                boolean changed = false;
-                for (int slot = 0; slot < Math.min(3, st.c.getContainerSize()); slot++) {
-                    ItemStack stack = st.c.getItem(slot);
-                    if (!stack.isEmpty()) {
-                        buffer.add(stack.copy());
-                        st.c.setItem(slot, ItemStack.EMPTY);
-                        changed = true;
-                    }
-                }
-                if (changed) {
-                    st.c.setChanged();
-                }
-            }
+            finish(level, buffer);
         }
     }
 
@@ -354,11 +464,14 @@ final class JobMachines {
 
     static final class CampfireMachine implements Machine {
         private static final int SLOTS = 4;
+        private static final Field PROGRESS_FIELD = reflectField(CampfireBlockEntity.class, "cookingProgress");
+        private static final Field TIME_FIELD = reflectField(CampfireBlockEntity.class, "cookingTime");
 
         private final JobStep step;
         private final int resultCount;
         private final long totalExpected;
         private final ItemStack inputTemplate;
+        private final int cookTicks;
         private final List<St> stations = new ArrayList<>();
         private long remainingToAssign;
         private long produced;
@@ -366,6 +479,8 @@ final class JobMachines {
         private static final class St {
             final BlockPos pos;
             final CampfireBlockEntity campfire;
+            final boolean[] cooking = new boolean[SLOTS];
+            final long[] timer = new long[SLOTS];
             boolean dead;
 
             St(BlockPos pos, CampfireBlockEntity campfire) {
@@ -379,12 +494,14 @@ final class JobMachines {
             this.resultCount = Math.max(1, step.result.getCount());
             this.totalExpected = (long) step.crafts * resultCount;
             this.remainingToAssign = step.crafts;
+            this.cookTicks = (int) Math.max(1L, step.ticksPerCraft);
             this.inputTemplate = step.inputs.isEmpty() ? ItemStack.EMPTY : step.inputs.get(0).copyWithCount(1);
-            if (inputTemplate.isEmpty()) {
+            if (inputTemplate.isEmpty() || PROGRESS_FIELD == null || TIME_FIELD == null) {
                 return;
             }
             for (Station s : findStations(level, step.station)) {
-                if (s.entity() instanceof CampfireBlockEntity campfire && campfire.getItems().stream().allMatch(ItemStack::isEmpty)) {
+                if (s.entity() instanceof CampfireBlockEntity campfire
+                        && campfire.getItems().stream().allMatch(ItemStack::isEmpty)) {
                     BlockState state = level.getBlockState(s.pos());
                     if (state.hasProperty(CampfireBlock.WATERLOGGED) && state.getValue(CampfireBlock.WATERLOGGED)) {
                         continue;
@@ -398,10 +515,37 @@ final class JobMachines {
             }
         }
 
+        private static Field reflectField(Class<?> owner, String name) {
+            try {
+                Field field = owner.getDeclaredField(name);
+                field.setAccessible(true);
+                return field;
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+
+        /** Keeps vanilla from finishing (and dropping) the item on its own; our timer collects it. */
+        private static void arm(CampfireBlockEntity campfire, int slot, int cookTicks) {
+            try {
+                ((int[]) PROGRESS_FIELD.get(campfire))[slot] = 0;
+                ((int[]) TIME_FIELD.get(campfire))[slot] = Math.max(1_000_000, cookTicks * 4);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private static void disarm(CampfireBlockEntity campfire, int slot) {
+            try {
+                ((int[]) PROGRESS_FIELD.get(campfire))[slot] = 0;
+                ((int[]) TIME_FIELD.get(campfire))[slot] = 0;
+            } catch (Throwable ignored) {
+            }
+        }
+
         @Override
         public boolean tick(ServerLevel level, Stock buffer) {
-            if (produced >= totalExpected) {
-                clearAll(level);
+            if (produced >= totalExpected && remainingToAssign == 0L) {
+                finish(level, buffer);
                 return true;
             }
             if (stations.isEmpty()) {
@@ -418,20 +562,28 @@ final class JobMachines {
                     st.dead = true;
                     continue;
                 }
+                BlockState state = level.getBlockState(st.pos);
+                boolean lit = !state.hasProperty(CampfireBlock.LIT) || state.getValue(CampfireBlock.LIT);
                 NonNullList<ItemStack> items = st.campfire.getItems();
                 boolean changed = false;
                 for (int slot = 0; slot < SLOTS; slot++) {
-                    ItemStack stack = items.get(slot);
-                    if (!stack.isEmpty()) {
-                        if (ItemStack.isSameItemSameComponents(stack, step.result)
-                                && stack.getCount() >= resultCount) {
-                            buffer.add(stack.copy());
-                            produced += stack.getCount();
+                    if (st.cooking[slot]) {
+                        if (lit && st.timer[slot] > 0L) {
+                            st.timer[slot]--;
+                        }
+                        if (st.timer[slot] <= 0L) {
                             items.set(slot, ItemStack.EMPTY);
+                            disarm(st.campfire, slot);
+                            st.cooking[slot] = false;
+                            buffer.add(ItemKey.of(step.result), resultCount);
+                            produced += resultCount;
                             changed = true;
                         }
-                    } else if (remainingToAssign > 0) {
+                    } else if (remainingToAssign > 0L && items.get(slot).isEmpty()) {
                         items.set(slot, inputTemplate.copyWithCount(1));
+                        arm(st.campfire, slot, cookTicks);
+                        st.cooking[slot] = true;
+                        st.timer[slot] = cookTicks;
                         remainingToAssign--;
                         changed = true;
                     }
@@ -440,8 +592,8 @@ final class JobMachines {
                     st.campfire.setChanged();
                 }
             }
-            if (produced >= totalExpected && remainingToAssign == 0) {
-                clearAll(level);
+            if (produced >= totalExpected && remainingToAssign == 0L) {
+                finish(level, buffer);
                 return true;
             }
             boolean anyAlive = false;
@@ -454,12 +606,14 @@ final class JobMachines {
             if (!anyAlive) {
                 addLogicalOutput(buffer, step, Math.max(0L, totalExpected - produced));
                 produced = totalExpected;
+                finish(level, buffer);
                 return true;
             }
             return false;
         }
 
-        private void clearAll(ServerLevel level) {
+        /** Moves any item still sitting on the campfire back to the job buffer and clears the slots. */
+        private void finish(ServerLevel level, Stock buffer) {
             for (St st : stations) {
                 if (st.dead) {
                     continue;
@@ -469,9 +623,12 @@ final class JobMachines {
                     boolean changed = false;
                     for (int slot = 0; slot < SLOTS; slot++) {
                         if (!items.get(slot).isEmpty()) {
+                            buffer.add(items.get(slot).copy());
                             items.set(slot, ItemStack.EMPTY);
                             changed = true;
                         }
+                        disarm(st.campfire, slot);
+                        st.cooking[slot] = false;
                     }
                     if (changed) {
                         st.campfire.setChanged();
@@ -482,24 +639,7 @@ final class JobMachines {
 
         @Override
         public void abort(ServerLevel level, Stock buffer) {
-            for (St st : stations) {
-                if (st.dead || level.getBlockEntity(st.pos) != st.campfire) {
-                    continue;
-                }
-                NonNullList<ItemStack> items = st.campfire.getItems();
-                boolean changed = false;
-                for (int slot = 0; slot < SLOTS; slot++) {
-                    ItemStack stack = items.get(slot);
-                    if (!stack.isEmpty()) {
-                        buffer.add(stack.copy());
-                        items.set(slot, ItemStack.EMPTY);
-                        changed = true;
-                    }
-                }
-                if (changed) {
-                    st.campfire.setChanged();
-                }
-            }
+            finish(level, buffer);
         }
     }
 
@@ -517,7 +657,6 @@ final class JobMachines {
         private final long totalExpected;
         private final ItemStack inputTemplate;
         private final ItemStack reagentTemplate;
-        private final ItemStack powderTemplate;
         private final List<St> stations = new ArrayList<>();
         private long produced;
 
@@ -525,7 +664,7 @@ final class JobMachines {
             final BlockPos pos;
             final Container c;
             long todo;
-            long powdersToFeed;
+            final Map<ItemKey, Long> powders = new LinkedHashMap<>();
             boolean dead;
 
             St(BlockPos pos, Container c) {
@@ -534,14 +673,13 @@ final class JobMachines {
             }
         }
 
-        BrewMachine(ServerLevel level, JobStep step) {
+        BrewMachine(ServerLevel level, JobStep step, Map<ItemKey, Long> fuelPool, Stock buffer) {
             this.step = step;
             this.resultCount = Math.max(1, step.result.getCount());
             this.totalExpected = (long) step.crafts * resultCount;
             this.inputTemplate = step.inputs.size() > 0 ? step.inputs.get(0).copyWithCount(1) : ItemStack.EMPTY;
             this.reagentTemplate = step.inputs.size() > 1 ? step.inputs.get(1).copyWithCount(1) : ItemStack.EMPTY;
-            this.powderTemplate = step.fuel.isEmpty() ? ItemStack.EMPTY : step.fuel.get(0).copyWithCount(1);
-            if (inputTemplate.isEmpty() || reagentTemplate.isEmpty() || step.fuel.isEmpty()) {
+            if (inputTemplate.isEmpty() || reagentTemplate.isEmpty()) {
                 return;
             }
             List<Station> usable = new ArrayList<>();
@@ -553,25 +691,60 @@ final class JobMachines {
             if (usable.isEmpty()) {
                 return;
             }
-            ItemStack first = step.fuel.get(0).copyWithCount(1);
-            int usesPerPowder = Math.max(1, brewUses(level, first));
-            int powderCount = step.fuel.size();
-            int maxActive = (int) Math.min(Math.min(usable.size(), powderCount), Math.max(1L, (long) step.crafts));
+            // Take powder fuel for this step's brews from the job fuel pool (grouped by type).
+            List<ItemStack> taken = new ArrayList<>();
+            long usesSum = 0L;
+            int bestUsesPerPowder = 1;
+            while (usesSum < step.crafts) {
+                ItemKey bestKey = null;
+                int bestUses = 0;
+                for (Map.Entry<ItemKey, Long> entry : fuelPool.entrySet()) {
+                    if (entry.getValue() == null || entry.getValue() <= 0L) {
+                        continue;
+                    }
+                    int uses = brewUses(level, entry.getKey().prototype());
+                    if (uses > bestUses) {
+                        bestUses = uses;
+                        bestKey = entry.getKey();
+                    }
+                }
+                if (bestKey == null || bestUses <= 0) {
+                    returnTaken(taken, fuelPool, buffer);
+                    return;
+                }
+                bestUsesPerPowder = bestUses;
+                long avail = fuelPool.getOrDefault(bestKey, 0L);
+                long need = Math.min(avail, (step.crafts - usesSum + bestUses - 1L) / bestUses);
+                if (need <= 0L) {
+                    returnTaken(taken, fuelPool, buffer);
+                    return;
+                }
+                addGrouped(taken, bestKey.prototype(), need);
+                fuelPool.put(bestKey, avail - need);
+                buffer.removeLong(bestKey, need);
+                usesSum += need * bestUses;
+            }
+            long powderCount = 0L;
+            for (ItemStack powder : taken) {
+                powderCount += powder.getCount();
+            }
+            long maxActive = Math.min(Math.min(usable.size(), powderCount), Math.max(1L, (long) step.crafts));
             int chosenActive = 0;
             long[] chosenCrafts = null;
             long[] chosenPowders = null;
-            for (int active = maxActive; active >= 1; active--) {
+            long[] takenCountsPerType = new long[taken.size()];
+            for (int i = 0; i < taken.size(); i++) {
+                takenCountsPerType[i] = taken.get(i).getCount();
+            }
+            for (int active = (int) maxActive; active >= 1; active--) {
                 long base = step.crafts / active;
                 int rem = (int) (step.crafts % active);
-                if (base == 0 && rem == 0) {
-                    continue;
-                }
                 long[] crafts = new long[active];
                 long[] powders = new long[active];
-                long required = 0;
+                long required = 0L;
                 for (int i = 0; i < active; i++) {
                     crafts[i] = base + (i < rem ? 1 : 0);
-                    powders[i] = (crafts[i] + usesPerPowder - 1) / usesPerPowder;
+                    powders[i] = (crafts[i] + bestUsesPerPowder - 1) / bestUsesPerPowder;
                     required += powders[i];
                 }
                 if (required <= powderCount) {
@@ -582,12 +755,34 @@ final class JobMachines {
                 }
             }
             if (chosenActive == 0) {
+                returnTaken(taken, fuelPool, buffer);
                 return;
             }
+            long totalRequired = 0L;
+            for (long p : chosenPowders) {
+                totalRequired += p;
+            }
+            int typeIndex = 0;
+            long typeLeft = takenCountsPerType.length > 0 ? takenCountsPerType[0] : 0L;
             for (int i = 0; i < chosenActive; i++) {
                 St st = new St(usable.get(i).pos(), usable.get(i).container());
                 st.todo = chosenCrafts[i];
-                st.powdersToFeed = chosenPowders[i];
+                long want = chosenPowders[i] + (i == 0 ? powderCount - totalRequired : 0L);
+                while (want > 0L && typeIndex < taken.size()) {
+                    if (typeLeft <= 0L) {
+                        typeIndex++;
+                        if (typeIndex >= taken.size()) {
+                            break;
+                        }
+                        typeLeft = takenCountsPerType[typeIndex];
+                    }
+                    long take = Math.min(want, typeLeft);
+                    if (take > 0L) {
+                        st.powders.merge(ItemKey.of(taken.get(typeIndex)), take, Long::sum);
+                        typeLeft -= take;
+                        want -= take;
+                    }
+                }
                 stations.add(st);
             }
         }
@@ -595,20 +790,18 @@ final class JobMachines {
         private boolean feed(St st) {
             boolean changed = false;
             Container c = st.c;
-            if (c.getItem(FUEL).isEmpty() && st.powdersToFeed > 0) {
-                int max = Math.max(1, Math.min(64, powderTemplate.getMaxStackSize()));
-                int n = (int) Math.min(st.powdersToFeed, max);
-                c.setItem(FUEL, powderTemplate.copyWithCount(n));
-                st.powdersToFeed -= n;
-                changed = true;
-            }
-            if (c.getItem(BOTTLE).isEmpty()) {
-                if (st.todo > 0) {
-                    c.setItem(BOTTLE, inputTemplate.copyWithCount(1));
-                    c.setItem(INGREDIENT, reagentTemplate.copyWithCount(1));
-                    st.todo--;
+            if (c.getItem(FUEL).isEmpty()) {
+                ItemStack next = nextGrouped(st.powders);
+                if (next != null) {
+                    c.setItem(FUEL, next);
                     changed = true;
                 }
+            }
+            if (c.getItem(BOTTLE).isEmpty() && st.todo > 0L) {
+                c.setItem(BOTTLE, inputTemplate.copyWithCount(1));
+                c.setItem(INGREDIENT, reagentTemplate.copyWithCount(1));
+                st.todo--;
+                changed = true;
             }
             if (changed) {
                 c.setChanged();
@@ -619,7 +812,7 @@ final class JobMachines {
         @Override
         public boolean tick(ServerLevel level, Stock buffer) {
             if (produced >= totalExpected) {
-                clearAll(level);
+                finish(level, buffer);
                 return true;
             }
             if (stations.isEmpty()) {
@@ -646,7 +839,7 @@ final class JobMachines {
                 feed(st);
             }
             if (produced >= totalExpected) {
-                clearAll(level);
+                finish(level, buffer);
                 return true;
             }
             boolean anyAlive = false;
@@ -659,34 +852,24 @@ final class JobMachines {
             if (!anyAlive) {
                 addLogicalOutput(buffer, step, Math.max(0L, totalExpected - produced));
                 produced = totalExpected;
-                clearAll(level);
+                finish(level, buffer);
                 return true;
             }
             return false;
         }
 
-        private void clearAll(ServerLevel level) {
+        private void finish(ServerLevel level, Stock buffer) {
             for (St st : stations) {
-                if (st.dead || level.getBlockEntity(st.pos) != st.c) {
-                    continue;
-                }
-                boolean changed = false;
-                for (int slot = 0; slot < Math.min(5, st.c.getContainerSize()); slot++) {
-                    if (!st.c.getItem(slot).isEmpty()) {
-                        st.c.setItem(slot, ItemStack.EMPTY);
-                        changed = true;
+                for (Map.Entry<ItemKey, Long> entry : st.powders.entrySet()) {
+                    if (entry.getValue() != null && entry.getValue() > 0L) {
+                        buffer.add(entry.getKey(), entry.getValue());
                     }
                 }
-                if (changed) {
-                    st.c.setChanged();
+                st.powders.clear();
+                if (st.dead) {
+                    continue;
                 }
-            }
-        }
-
-        @Override
-        public void abort(ServerLevel level, Stock buffer) {
-            for (St st : stations) {
-                if (st.dead || level.getBlockEntity(st.pos) != st.c) {
+                if (level.getBlockEntity(st.pos) != st.c) {
                     continue;
                 }
                 boolean changed = false;
@@ -702,6 +885,11 @@ final class JobMachines {
                     st.c.setChanged();
                 }
             }
+        }
+
+        @Override
+        public void abort(ServerLevel level, Stock buffer) {
+            finish(level, buffer);
         }
     }
 }

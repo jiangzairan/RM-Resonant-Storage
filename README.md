@@ -13,9 +13,10 @@ Bind chests and vanilla workstations into a network, press the **「+」** butto
 
 - No new items, blocks, recipes or world content — vanilla only.
 - Requires **Fabric API**; **JEI** is optional (needed for the「+」button and plan screen).
-- Bind blocks with `B` (or `/rsiv near`); list bindings with `N` or `/rsiv list`.
+- Bind blocks with `B` (or `/rsiv near`); open the **Resonant Crafting Center** with `N` (two tabs: bound blocks / active crafting jobs) — `/rsiv list` still prints the bindings to chat.
 - Materials come from bound containers **and shulker boxes carried in your inventory** (ender chests excluded).
 - Output goes to your inventory by default, or to a carried shulker box when selected.
+- Furnace / blast furnace / smoker / campfire / brewing stand steps really load ingredients and fuel into the bound blocks and are processed by vanilla (multiple machines work in parallel), without duplicating or eating items on bulk crafts.
 - Supported recipes: crafting table, furnace, blast furnace, smoker, campfire, stonecutter, smithing table, brewing stand.
 - Build: JDK 25 + Gradle 9.9.4+ → `gradle build` (see `build.gradle`). Development self-tests: `-Drsi.selftest=true` (server) and `-Drsi.clientcheck=true` (client).
 - Independent project, **not affiliated with or endorsed by RS Integration or its author**; inspired by its gameplay only, with no code or assets from RS Integration (https://github.com/Elten-huanghuang/rs_integration).
@@ -28,10 +29,10 @@ Bind chests and vanilla workstations into a network, press the **「+」** butto
 | 操作 | 说明 |
 | --- | --- |
 | `B`（默认按键，可在「控制 → 游戏」里改） | 对准方块切换绑定 / 解绑 |
-| `N`（默认按键） | 在聊天栏列出当前维度的绑定 |
+| `N`（默认按键） | 打开 **共振合成中心** 界面（已绑定机器 / 正在制作 两个标签页） |
 | `/rsiv bind` / `/rsiv unbind` / `/rsiv toggle` | 绑定 / 解绑 / 切换准星看向的方块 |
 | `/rsiv near [半径]` | 批量绑定周围（默认 8，最大 16 格）所有箱子和工作方块 |
-| `/rsiv list` / `/rsiv status` / `/rsiv clear` | 查看列表 / 统计 / 清空网络 |
+| `/rsiv list` / `/rsiv status` / `/rsiv clear` | 聊天栏查看列表 / 统计 / 清空网络 |
 
 可绑定的方块：
 
@@ -63,9 +64,11 @@ JEI 配方页会像原版共振存储一样在每个配方旁显示一个 **「+
    - **多台同类机器并行**：绑几座就能同时开工几座（每座都要分到至少 1 个燃料才会点火，例如 2 个煤可同时点亮 2 座熔炉；只有 1 个煤就只点亮 1 座）；
    - 燃料按 26.4 的 `cooking_fuel` 组件计算（优先烧煤/炭等高效燃料），酿造台用烈焰粉，营火无需燃料；
 4. 合成方案界面会提前显示「预计约 X 秒」；加工期间动作栏显示进度与剩余秒数；中途关服/异常会把已扣材料退回；
-5. 产物放入所选去向（默认玩家背包；选择潜影盒时优先放进身上的潜影盒，放不下再进背包 → 绑定容器 → 掉落），
-   多余中间产物和容器返还物（桶、玻璃瓶等）回填到绑定容器；纯工作台/切石机/锻造台等无机器步骤的配方仍是瞬间完成；
-6. 材料不足、缺燃料、缺工作方块时在聊天栏/动作栏给出明确原因。
+5. 产物放入所选去向（默认玩家背包；选择潜影盒时优先放进身上的潜影盒，放不下再进背包 → 绑定容器 → 掉落）。
+   **产物只交付一次**，不会又进背包又往周围箱子复制一份；多余中间产物、未用完的燃料和容器返还物（桶、玻璃瓶等）会且只会回填一次到绑定容器；
+   纯工作台/切石机/锻造台等无机器步骤的配方仍是瞬间完成；
+6. 大批量合成（包括熔炼）按 64 位数量分块交付与回填；机器提前完成时会回收炉内/营火上剩余的物品与未点燃的燃料，不会吞物品；
+7. 材料不足、缺燃料、缺工作方块时在聊天栏/动作栏给出明确原因。
 
 支持的配方类型（对应已绑定的工作方块，界面步骤中会显示其图标）：
 
@@ -81,12 +84,22 @@ JEI 配方页会像原版共振存储一样在每个配方旁显示一个 **「+
 说明：铁砧、砂轮、织布机、制图台等可以绑定并计入网络，但它们没有「配方表驱动」的合成动作，
 因此 JEI 里不会出现「+」按钮；锻造台已完整支持（绑定、JEI「+」按钮、合成方案步骤、实际锻造均通过自测）。
 
+### 3. 共振合成中心（按 `N` 打开）
+
+一个独立图形界面，把原来的绑定列表和正在进行的合成进度整合在一起，每 0.5 秒自动刷新：
+
+- **已绑定机器** 标签页：分组列出当前维度绑定的所有储物容器（箱子/木桶/陷阱箱等，显示方块图标与坐标）和工作方块
+  （显示图标、名称、坐标；熔炉/高炉/烟熏炉/营火等带燃烧状态的机器还会显示「空闲 / 工作中」）；条目较多时可用鼠标滚轮翻页。
+- **正在制作** 标签页：列出所有进行中的合成作业——产物图标与总数量、进度条、百分比、剩余秒数与发起人；
+  没有作业时显示「当前没有正在进行的合成」。
+- 底部有「刷新」和「关闭」按钮，按 Esc 或「关闭」按钮也可退出界面。
+
 ## 构建 / 自测
 
 环境：JDK 25（`D:\JDK\25`）、Gradle 9.9.4、Fabric Loom 1.20.2、MC 26.4、Fabric API 0.170.1+26.4.1、JEI 32.5.0.18（本地 libs 仅作开发期 runtimeOnly）。
 
 ```bash
-gradle build            # 产物：build/libs/resonant_storage-1.4.1.jar
+gradle build            # 产物：build/libs/resonant_storage-1.5.0.jar
 ```
 
 本仓库自带两套可选自测（生产环境不会自动触发）：
@@ -96,10 +109,12 @@ gradle build            # 产物：build/libs/resonant_storage-1.4.1.jar
   潜影盒取放料、合成方案预览/最大次数/产物去向数据、锻造台方案步骤，以及工作台/熔炉/高炉/烟熏炉/营火/
   切石机/锻造台/酿造台/染色转换/递归铁镐链/失败原因等断言）。
 - 客户端 JEI 自测：`gradle runClient` 且 `-Drsi.clientcheck=true`，进入带绑定的存档后为 8 类 JEI 配方
-  真实创建布局并校验「+」按钮（含 16×16 图标尺寸检查）、提示、合成方案界面打开、自定义次数改 2、产物去向切换、
-  确认合成并关闭界面（合成台配方 + 熔炉配方各跑一遍真实网络往返），铁砧配方确认不出按钮。
+  真实创建布局并校验「+」按钮（含 16×16 图标尺寸检查）、提示、合成方案界面打开、自定义次数、产物去向切换、
+  确认合成并关闭界面；随后验证：单次/批量（100 次）合成产物与剩余木板只入账一次、熔炉真实点亮烧炼 2 个铁锭、
+  营火真实烹饪 2 块牛排、箱子不会多出已合成物品（防刷物品回归）、以及按 `N` 打开的合成中心界面（已绑定机器 19 项、
+  正在制作标签页列出运行中的作业并实时刷新）。
 
-最近一次结果：服务端 **155 通过 / 0 失败**，客户端 **56 通过 / 0 失败**。
+最近一次结果：服务端 **155 通过 / 0 失败**，客户端 **122 通过 / 0 失败**。
 
 ## 开源协议与声明
 

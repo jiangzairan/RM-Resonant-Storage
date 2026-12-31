@@ -1,6 +1,6 @@
 {
   "key.rsi_vanilla.bind": "绑定/解绑看向的方块",
-  "key.rsi_vanilla.list": "查看共振网络",
+  "key.rsi_vanilla.list": "打开合成中心",
   "rsi_vanilla.station.crafting_table": "工作台",
   "rsi_vanilla.station.furnace": "熔炉",
   "rsi_vanilla.station.blast_furnace": "高炉",
@@ -80,5 +80,22 @@
   "rsi_vanilla.plan.cancel": "取消",
   "rsi_vanilla.plan.ready_eta": "材料充足，可以合成（预计约 %s 秒）",
   "rsi_vanilla.job.started": "已开始合成：%s ×%s，材料已放入机器，约 %s 秒后完成",
-  "rsi_vanilla.job.progress": "正在加工 %s：%s%%（剩余约 %s 秒）"
+  "rsi_vanilla.job.progress": "正在加工 %s：%s%%（剩余约 %s 秒）",
+  "rsi_vanilla.ui.title": "共振合成中心",
+  "rsi_vanilla.ui.tab.bindings": "已绑定机器 (%s)",
+  "rsi_vanilla.ui.tab.jobs": "正在制作 (%s)",
+  "rsi_vanilla.ui.summary": "储物容器 %s 个 · 工作方块 %s 种 · 进行中 %s 项",
+  "rsi_vanilla.ui.bindings.storage_header": "储物容器 (%s)",
+  "rsi_vanilla.ui.bindings.station_header": "工作方块 (%s)",
+  "rsi_vanilla.ui.bindings.empty": "还没有绑定任何方块：对准方块按 B 绑定",
+  "rsi_vanilla.ui.jobs.empty": "当前没有正在进行的合成",
+  "rsi_vanilla.ui.job.count": "%s ×%s",
+  "rsi_vanilla.ui.job.remaining": "剩余约 %s 秒 · %s%%",
+  "rsi_vanilla.ui.coords": "(%s, %s, %s)",
+  "rsi_vanilla.ui.status.lit": "工作中",
+  "rsi_vanilla.ui.status.idle": "空闲",
+  "rsi_vanilla.ui.refresh": "刷新",
+  "rsi_vanilla.ui.close": "关闭",
+  "rsi_vanilla.ui.footer_hint": "按 N 打开此界面 · 对准方块按 B 绑定/解绑",
+  "rsi_vanilla.ui.scroll_hint": "滚轮翻页查看全部"
 }

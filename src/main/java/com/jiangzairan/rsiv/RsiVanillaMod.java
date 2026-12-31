@@ -33,8 +33,10 @@ public class RsiVanillaMod implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(RsiPayloads.ListRequest.TYPE, RsiPayloads.ListRequest.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RsiPayloads.CraftRequest.TYPE, RsiPayloads.CraftRequest.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RsiPayloads.PlanRequest.TYPE, RsiPayloads.PlanRequest.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(RsiPayloads.UiRequest.TYPE, RsiPayloads.UiRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(RsiPayloads.Summary.TYPE, RsiPayloads.Summary.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(RsiPayloads.PlanResponse.TYPE, RsiPayloads.PlanResponse.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(RsiPayloads.UiData.TYPE, RsiPayloads.UiData.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(RsiPayloads.BindRequest.TYPE, (payload, context) ->
                 BindingManager.handleBind(context.player(), payload.pos(), payload.toggle()));
@@ -44,6 +46,8 @@ public class RsiVanillaMod implements ModInitializer {
                 CraftService.handle(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(RsiPayloads.PlanRequest.TYPE, (payload, context) ->
                 CraftService.handlePlan(context.player(), payload));
+        ServerPlayNetworking.registerGlobalReceiver(RsiPayloads.UiRequest.TYPE, (payload, context) ->
+                com.jiangzairan.rsiv.craft.UiService.handleUiRequest(context.player()));
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             LAST_DIMENSION.put(handler.player.getUUID(), handler.player.level().dimension().identifier());

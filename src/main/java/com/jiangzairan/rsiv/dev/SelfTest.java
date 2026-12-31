@@ -214,8 +214,11 @@ public final class SelfTest {
         // cleanup (or keep blocks and bindings for the optional client self check)
         clearAll();
         if (Boolean.getBoolean("rsi.selftest.keep")) {
-            put(chest, new ItemStack(Items.OAK_LOG, 8), new ItemStack(Items.RAW_IRON, 4),
-                    new ItemStack(Items.COAL, 2), new ItemStack(Items.STICK, 4));
+            BlockPos secondFurnace = place(new BlockPos(9, 220, 10), Blocks.FURNACE);
+            BindingManager.bind(level, secondFurnace);
+            put(chest, new ItemStack(Items.OAK_LOG, 8), new ItemStack(Items.OAK_LOG, 64),
+                    new ItemStack(Items.OAK_LOG, 64), new ItemStack(Items.RAW_IRON, 24),
+                    new ItemStack(Items.COAL, 4), new ItemStack(Items.STICK, 4), new ItemStack(Items.BEEF, 2));
             RsiVanillaMod.LOGGER.info("[selftest] kept {} bindings and seeded chest for client test",
                     data.getBindings(dim).size());
         } else {
