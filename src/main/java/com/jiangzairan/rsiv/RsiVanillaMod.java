@@ -1,6 +1,7 @@
 package com.jiangzairan.rsiv;
 
 import com.jiangzairan.rsiv.binding.BindingManager;
+import com.jiangzairan.rsiv.craft.CraftJobManager;
 import com.jiangzairan.rsiv.craft.CraftService;
 import com.jiangzairan.rsiv.network.RsiPayloads;
 import net.fabricmc.api.ModInitializer;
@@ -52,6 +53,7 @@ public class RsiVanillaMod implements ModInitializer {
                 LAST_DIMENSION.remove(handler.player.getUUID()));
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            CraftJobManager.tick(server);
             if (++tickCounter < 20) {
                 return;
             }
@@ -70,6 +72,9 @@ public class RsiVanillaMod implements ModInitializer {
                 BindingManager.onBlockBroken(serverLevel, pos);
             }
         });
+
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                CraftJobManager.clear());
 
         RsiCommands.register();
 

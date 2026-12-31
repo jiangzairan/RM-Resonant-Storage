@@ -2,6 +2,7 @@ package com.jiangzairan.rsiv.client.gui;
 
 import com.jiangzairan.rsiv.binding.StationKind;
 import com.jiangzairan.rsiv.craft.CraftService;
+import com.jiangzairan.rsiv.craft.CraftTiming;
 import com.jiangzairan.rsiv.craft.OutputDestination;
 import com.jiangzairan.rsiv.network.RsiPayloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -480,6 +481,10 @@ public final class CraftPlanScreen extends Screen {
         } else if (response.crafts() != desiredCrafts) {
             status = Component.translatable("rsi_vanilla.plan.calculating");
             color = COL_DIM;
+        } else if (response.estimatedTicks() > 0L) {
+            status = Component.translatable("rsi_vanilla.plan.ready_eta",
+                    CraftTiming.secondsText(response.estimatedTicks()));
+            color = COL_OK;
         } else {
             status = Component.translatable("rsi_vanilla.plan.ready");
             color = COL_OK;

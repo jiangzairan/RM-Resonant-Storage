@@ -21,7 +21,9 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -38,7 +40,8 @@ public final class BindingManager {
     public record Classified(BlockPos pos, BindingKind kind, StationKind station) {
     }
 
-    public record Resolved(List<Binding> storage, Set<StationKind> stations) {
+    public record Resolved(List<Binding> storage, Set<StationKind> stations,
+                           Map<StationKind, Integer> stationCounts) {
     }
 
     /**
@@ -299,26 +302,25 @@ public final class BindingManager {
         Identifier dim = dimensionOf(level);
         List<Binding> storage = new ArrayList<>();
         Set<StationKind> stations = EnumSet.noneOf(StationKind.class);
-        boolean changed = false;
+        Map<StationKind, Integer> counts = new EnumMap<>(StationKind.class);
         for (Binding binding : new ArrayList<>(data.getBindings(dim))) {
             if (binding.isStorage()) {
                 if (level.getBlockEntity(binding.pos()) instanceof Container) {
                     storage.add(binding);
                 } else {
                     data.remove(dim, binding.pos());
-                    changed = true;
                 }
             } else {
                 StationKind actual = StationKind.of(level.getBlockState(binding.pos()));
                 if (actual != null && actual == binding.station()) {
                     stations.add(actual);
+                    counts.merge(actual, 1, Integer::sum);
                 } else {
                     data.remove(dim, binding.pos());
-                    changed = true;
                 }
             }
         }
-        return new Resolved(storage, stations);
+        return new Resolved(storage, stations, counts);
     }
 
     public static void handleList(ServerPlayer player) {

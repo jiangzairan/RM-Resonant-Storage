@@ -123,8 +123,9 @@ public final class CraftService {
                     code, ItemStack.EMPTY, -1, hint, 0, 0, false));
             return;
         }
-        RsiPayloads.PlanResponse response = buildPlan(level, index, resolved.stations(), storage, root, crafts,
-                extras, hint, request.seq(), request.recipeId(), request.categoryId());
+        RsiPayloads.PlanResponse response = buildPlan(level, index, resolved.stations(),
+                resolved.stationCounts(), storage, root, crafts, extras, hint, request.seq(),
+                request.recipeId(), request.categoryId());
         send(player, response);
     }
 
@@ -138,7 +139,7 @@ public final class CraftService {
                                                            ItemStack display, int maxCrafts,
                                                            int shulkerCount, boolean shulkerCanAccept) {
         return new RsiPayloads.PlanResponse(seq, recipeId, categoryId, extras, crafts, hint, false, code,
-                failItem, failStation, display, 0, maxCrafts, shulkerCount, shulkerCanAccept,
+                failItem, failStation, display, 0, maxCrafts, 0L, shulkerCount, shulkerCanAccept,
                 List.of(), List.of(), List.of());
     }
 
@@ -146,9 +147,10 @@ public final class CraftService {
      * Computes a plan preview for {@code crafts} operations without touching any real container.
      */
     public static RsiPayloads.PlanResponse buildPlan(ServerLevel level, RecipeIndex index, Set<StationKind> stations,
-                                                     StorageView storage, RecipeInfo root, int crafts,
-                                                     List<ItemStack> extras, ItemStack hint, int seq,
-                                                     Identifier recipeId, Identifier categoryId) {
+                                                     Map<StationKind, Integer> stationCounts, StorageView storage,
+                                                     RecipeInfo root, int crafts, List<ItemStack> extras,
+                                                     ItemStack hint, int seq, Identifier recipeId,
+                                                     Identifier categoryId) {
         crafts = Math.max(1, Math.min(MAX_UI_CRAFTS, crafts));
         Stock initial = storage.snapshot();
         ItemStack display = hint != null && !hint.isEmpty() ? hint.copyWithCount(1)
@@ -173,7 +175,7 @@ public final class CraftService {
             ItemStack failItem = failure != null && failure.item() != null ? failure.item() : ItemStack.EMPTY;
             int failStation = failure != null && failure.station() != null ? failure.station().ordinal() : -1;
             return new RsiPayloads.PlanResponse(seq, recipeId, categoryId, extras, crafts, hint, false, code,
-                    failItem, failStation, display, 0, maxCrafts, shulkerCount, displayFitsShulker,
+                    failItem, failStation, display, 0, maxCrafts, 0L, shulkerCount, displayFitsShulker,
                     List.of(), List.of(), List.of());
         }
 
@@ -197,10 +199,11 @@ public final class CraftService {
             }
         }
         long totalCrafts = (long) plan.rootResult().getCount() * plan.rootCrafts();
+        long estimatedTicks = CraftTiming.durationTicks(plan, stationCounts);
         return new RsiPayloads.PlanResponse(seq, recipeId, categoryId, extras, crafts, hint, true,
                 RsiPayloads.PlanResponse.FAIL_NONE, ItemStack.EMPTY, -1, plan.rootResult().copyWithCount(1),
-                totalCrafts, maxCrafts, shulkerCount, storage.canInsertIntoShulkers(plan.rootResult()),
-                steps, materials, leftovers);
+                totalCrafts, maxCrafts, estimatedTicks, shulkerCount,
+                storage.canInsertIntoShulkers(plan.rootResult()), steps, materials, leftovers);
     }
 
     private static int computeMaxCrafts(ServerLevel level, RecipeIndex index, Set<StationKind> stations,
@@ -261,6 +264,15 @@ public final class CraftService {
     // ------------------------------------------------------------------
 
     public static void handle(ServerPlayer player, RsiPayloads.CraftRequest request) {
+        run(player, request, false);
+    }
+
+    /** Called when a timed job finishes (or for plans without timed steps): executes immediately. */
+    public static void handleNow(ServerPlayer player, RsiPayloads.CraftRequest request) {
+        run(player, request, true);
+    }
+
+    private static void run(ServerPlayer player, RsiPayloads.CraftRequest request, boolean immediate) {
         ServerLevel level = player.level();
         NetworkData data = NetworkData.get(level.getServer());
         BindingManager.Resolved resolved = BindingManager.resolve(level, data);
@@ -299,6 +311,13 @@ public final class CraftService {
         if (plan == null) {
             fail(player, failureMessage(planner.failure()));
             return;
+        }
+        if (!immediate) {
+            long durationTicks = CraftTiming.durationTicks(plan, resolved.stationCounts());
+            if (durationTicks > 0L) {
+                CraftJobManager.schedule(player, request, plan, durationTicks);
+                return;
+            }
         }
         apply(player, storage, plan, OutputDestination.byOrdinal(request.destination()));
     }

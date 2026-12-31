@@ -118,7 +118,7 @@ public final class RsiPayloads {
     public record PlanResponse(int seq, Identifier recipeId, Identifier categoryId, List<ItemStack> extras,
                                int crafts, ItemStack hint, boolean ok, int failType, ItemStack failItem,
                                int failStation, ItemStack result, long totalCrafts, int maxCrafts,
-                               int shulkerCount, boolean shulkerCanAccept,
+                               long estimatedTicks, int shulkerCount, boolean shulkerCanAccept,
                                List<StepInfo> steps, List<MaterialInfo> materials,
                                List<MaterialInfo> leftovers) implements CustomPacketPayload {
         public static final int FAIL_NONE = 0;
@@ -148,6 +148,7 @@ public final class RsiPayloads {
             ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, value.result);
             buf.writeLong(value.totalCrafts);
             buf.writeVarInt(value.maxCrafts);
+            buf.writeLong(value.estimatedTicks);
             buf.writeVarInt(value.shulkerCount);
             buf.writeBoolean(value.shulkerCanAccept);
             buf.writeVarInt(value.steps.size());
@@ -174,6 +175,7 @@ public final class RsiPayloads {
             ItemStack result = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
             long totalCrafts = buf.readLong();
             int maxCrafts = buf.readVarInt();
+            long estimatedTicks = buf.readLong();
             int shulkerCount = buf.readVarInt();
             boolean shulkerCanAccept = buf.readBoolean();
             int stepCount = buf.readVarInt();
@@ -187,7 +189,7 @@ public final class RsiPayloads {
             List<MaterialInfo> materials = readMaterials(buf);
             List<MaterialInfo> leftovers = readMaterials(buf);
             return new PlanResponse(seq, recipeId, categoryId, extras, crafts, hint, ok, failType, failItem,
-                    failStation, result, totalCrafts, maxCrafts, shulkerCount, shulkerCanAccept,
+                    failStation, result, totalCrafts, maxCrafts, estimatedTicks, shulkerCount, shulkerCanAccept,
                     steps, materials, leftovers);
         }
 

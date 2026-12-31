@@ -59,6 +59,7 @@ public final class SelfTest {
     private static RecipeIndex index;
     private static Set<StationKind> stations;
     private static StorageView storage;
+    private static Map<StationKind, Integer> stationCounts = new EnumMap<>(StationKind.class);
     private static Container chest;
     private static Container barrel;
     private static Container trapped;
@@ -175,6 +176,7 @@ public final class SelfTest {
         check("resolved storage=3", resolved.storage().size() == 3);
         check("resolved stations", resolved.stations().containsAll(stationBlocks.keySet()));
         stations = resolved.stations();
+        stationCounts = resolved.stationCounts();
         storage = StorageView.of(level, resolved.storage());
 
         // ---- storage view ----
@@ -394,7 +396,7 @@ public final class SelfTest {
         clearAll();
         put(chest, new ItemStack(Items.OAK_LOG, 3));
         RecipeInfo stick = index.byId(Identifier.parse("minecraft:stick"));
-        RsiPayloads.PlanResponse resp = CraftService.buildPlan(level, index, stations, storage, stick, 2,
+        RsiPayloads.PlanResponse resp = CraftService.buildPlan(level, index, stations, stationCounts, storage, stick, 2,
                 List.of(), new ItemStack(Items.STICK), 1, Identifier.parse("minecraft:stick"),
                 Identifier.parse("minecraft:crafting"));
         check("plan preview ok", resp.ok() && resp.totalCrafts() == 8 && resp.crafts() == 2);
@@ -405,13 +407,13 @@ public final class SelfTest {
         check("plan preview steps", resp.steps().size() >= 2
                 && resp.steps().stream().anyMatch(s -> s.station() == StationKind.CRAFTING.ordinal()));
         check("plan preview no leftovers for 2 crafts", resp.leftovers().isEmpty());
-        RsiPayloads.PlanResponse oneStick = CraftService.buildPlan(level, index, stations, storage, stick, 1,
+        RsiPayloads.PlanResponse oneStick = CraftService.buildPlan(level, index, stations, stationCounts, storage, stick, 1,
                 List.of(), new ItemStack(Items.STICK), 11, Identifier.parse("minecraft:stick"),
                 Identifier.parse("minecraft:crafting"));
         check("plan preview leftovers", oneStick.ok() && oneStick.leftovers().stream()
                 .anyMatch(l -> l.stack().getItem() == Items.OAK_PLANKS && l.needed() == 2));
 
-        RsiPayloads.PlanResponse tooMany = CraftService.buildPlan(level, index, stations, storage, stick, 7,
+        RsiPayloads.PlanResponse tooMany = CraftService.buildPlan(level, index, stations, stationCounts, storage, stick, 7,
                 List.of(), new ItemStack(Items.STICK), 2, Identifier.parse("minecraft:stick"),
                 Identifier.parse("minecraft:crafting"));
         check("plan preview too many fails", !tooMany.ok() && tooMany.maxCrafts() == 6
@@ -422,7 +424,7 @@ public final class SelfTest {
         ItemStack sourceBox = shulkerWith(new ItemStack(Items.OAK_LOG, 2));
         StorageView shulkerOnly = storage.withShulker(sourceBox, () -> {
         });
-        RsiPayloads.PlanResponse shulkerPlan = CraftService.buildPlan(level, index, stations, shulkerOnly, stick, 1,
+        RsiPayloads.PlanResponse shulkerPlan = CraftService.buildPlan(level, index, stations, stationCounts, shulkerOnly, stick, 1,
                 List.of(), new ItemStack(Items.STICK), 3, Identifier.parse("minecraft:stick"),
                 Identifier.parse("minecraft:crafting"));
         check("plan preview uses shulker", shulkerPlan.ok() && shulkerPlan.shulkerCount() == 1
@@ -443,7 +445,7 @@ public final class SelfTest {
         clearAll();
         put(chest, new ItemStack(Items.OAK_LOG, 64), new ItemStack(Items.OAK_LOG, 64),
                 new ItemStack(Items.OAK_LOG, 64));
-        RsiPayloads.PlanResponse big = CraftService.buildPlan(level, index, stations, storage, stick, 300,
+        RsiPayloads.PlanResponse big = CraftService.buildPlan(level, index, stations, stationCounts, storage, stick, 300,
                 List.of(), new ItemStack(Items.STICK), 21, Identifier.parse("minecraft:stick"),
                 Identifier.parse("minecraft:crafting"));
         check("plan preview 300 crafts ok", big.ok() && big.crafts() == 300 && big.totalCrafts() == 1200L);
@@ -452,12 +454,35 @@ public final class SelfTest {
                 && big.materials().get(0).stack().getItem() == Items.OAK_LOG
                 && big.materials().get(0).needed() == 150);
 
+        // --- timed machine steps: smelting waits for furnace cook time (parallel per bound station) ---
+        clearAll();
+        put(chest, new ItemStack(Items.RAW_IRON, 3), new ItemStack(Items.COAL, 1));
+        RecipeInfo smeltIron = findAccepting(RecipeKind.SMELTING, Items.IRON_INGOT, new ItemStack(Items.RAW_IRON));
+        RsiPayloads.PlanResponse smeltPlan = CraftService.buildPlan(level, index, stations, stationCounts, storage,
+                smeltIron, 3, List.of(), new ItemStack(Items.IRON_INGOT), 31,
+                Identifier.parse("minecraft:iron_ingot_from_smelting_raw_iron"), Identifier.parse("minecraft:smelting"));
+        check("smelting 3 needs 600 ticks (1 furnace)", smeltPlan.ok() && smeltPlan.estimatedTicks() == 600L);
+        Map<StationKind, Integer> twoFurnaces = new EnumMap<>(StationKind.class);
+        twoFurnaces.putAll(stationCounts);
+        twoFurnaces.put(StationKind.FURNACE, 2);
+        RsiPayloads.PlanResponse smeltFast = CraftService.buildPlan(level, index, stations, twoFurnaces, storage,
+                smeltIron, 3, List.of(), new ItemStack(Items.IRON_INGOT), 32,
+                Identifier.parse("minecraft:iron_ingot_from_smelting_raw_iron"), Identifier.parse("minecraft:smelting"));
+        check("smelting 3 with 2 furnaces needs 400 ticks", smeltFast.ok() && smeltFast.estimatedTicks() == 400L);
+        RecipeInfo craftStick = index.byId(Identifier.parse("minecraft:stick"));
+        clearAll();
+        put(chest, new ItemStack(Items.OAK_LOG, 1));
+        RsiPayloads.PlanResponse instantPlan = CraftService.buildPlan(level, index, stations, stationCounts, storage,
+                craftStick, 1, List.of(), new ItemStack(Items.STICK), 33,
+                Identifier.parse("minecraft:stick"), Identifier.parse("minecraft:crafting"));
+        check("crafting table plan has no wait", instantPlan.ok() && instantPlan.estimatedTicks() == 0L);
+
         // --- smithing table is part of the plan preview as well ---
         clearAll();
         put(chest, new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 1),
                 new ItemStack(Items.DIAMOND_PICKAXE, 1), new ItemStack(Items.NETHERITE_INGOT, 1));
         RecipeInfo smith = find(RecipeKind.SMITHING, Items.NETHERITE_PICKAXE);
-        RsiPayloads.PlanResponse smithPlan = CraftService.buildPlan(level, index, stations, storage, smith, 1,
+        RsiPayloads.PlanResponse smithPlan = CraftService.buildPlan(level, index, stations, stationCounts, storage, smith, 1,
                 List.of(), new ItemStack(Items.NETHERITE_PICKAXE), 4, Identifier.parse("minecraft:netherite_pickaxe_smithing"),
                 Identifier.parse("minecraft:smithing"));
         check("smithing plan preview", smith != null && smithPlan.ok()

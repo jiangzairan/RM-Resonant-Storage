@@ -83,7 +83,7 @@ JEI 配方页会像原版共振存储一样在每个配方旁显示一个 **「+
 环境：JDK 25（`D:\JDK\25`）、Gradle 9.9.4、Fabric Loom 1.20.2、MC 26.4、Fabric API 0.170.1+26.4.1、JEI 32.5.0.18（本地 libs 仅作开发期 runtimeOnly）。
 
 ```bash
-gradle build            # 产物：build/libs/resonant_storage-1.3.0.jar
+gradle build            # 产物：build/libs/resonant_storage-1.4.0.jar
 ```
 
 本仓库自带两套可选自测（生产环境不会自动触发）：
@@ -96,7 +96,7 @@ gradle build            # 产物：build/libs/resonant_storage-1.3.0.jar
   真实创建布局并校验「+」按钮（含 16×16 图标尺寸检查）、提示、合成方案界面打开、自定义次数改 2、产物去向切换、
   确认合成并关闭界面（合成台配方 + 熔炉配方各跑一遍真实网络往返），铁砧配方确认不出按钮。
 
-最近一次结果：服务端 **152 通过 / 0 失败**，客户端 **54 通过 / 0 失败**。
+最近一次结果：服务端 **155 通过 / 0 失败**，客户端 **54 通过 / 0 失败**。
 
 ## 开源协议与声明
 

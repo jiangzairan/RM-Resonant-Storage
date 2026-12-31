@@ -77,5 +77,8 @@
   "rsi_vanilla.plan.ready": "Materials ready, click Craft to start",
   "rsi_vanilla.plan.failed": "Cannot craft: %s",
   "rsi_vanilla.plan.confirm": "Craft",
-  "rsi_vanilla.plan.cancel": "Cancel"
+  "rsi_vanilla.plan.cancel": "Cancel",
+  "rsi_vanilla.plan.ready_eta": "Materials ready, click Craft to start (~%s s)",
+  "rsi_vanilla.job.started": "Crafting started: %s x%s, waiting for machines (~%s s)",
+  "rsi_vanilla.job.progress": "Processing %s: %s%% (~%s s left)"
 }

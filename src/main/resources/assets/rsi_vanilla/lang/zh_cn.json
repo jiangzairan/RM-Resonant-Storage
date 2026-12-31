@@ -77,5 +77,8 @@
   "rsi_vanilla.plan.ready": "材料充足，可以合成",
   "rsi_vanilla.plan.failed": "无法合成：%s",
   "rsi_vanilla.plan.confirm": "合成",
-  "rsi_vanilla.plan.cancel": "取消"
+  "rsi_vanilla.plan.cancel": "取消",
+  "rsi_vanilla.plan.ready_eta": "材料充足，可以合成（预计约 %s 秒）",
+  "rsi_vanilla.job.started": "已开始合成：%s ×%s，正在等待机器加工（约 %s 秒）",
+  "rsi_vanilla.job.progress": "正在加工 %s：%s%%（剩余约 %s 秒）"
 }
