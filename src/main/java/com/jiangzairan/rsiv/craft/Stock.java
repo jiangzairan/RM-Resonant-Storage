@@ -49,6 +49,24 @@ public final class Stock {
         }
     }
 
+    /** Removes up to {@code amount} (64-bit); returns the amount actually removed. */
+    public long removeLong(ItemKey key, long amount) {
+        if (amount <= 0) {
+            return 0L;
+        }
+        int have = counts.getOrDefault(key, 0);
+        int taken = (int) Math.min((long) have, amount);
+        if (taken <= 0) {
+            return 0L;
+        }
+        if (taken == have) {
+            counts.remove(key);
+        } else {
+            counts.put(key, have - taken);
+        }
+        return taken;
+    }
+
     /** Removes up to {@code amount}; returns the amount actually removed. */
     public int remove(ItemKey key, int amount) {
         if (amount <= 0) {

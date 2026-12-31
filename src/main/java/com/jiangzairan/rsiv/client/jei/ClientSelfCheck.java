@@ -19,7 +19,12 @@ import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FurnaceBlock;
 
 import java.util.List;
 
@@ -44,6 +49,9 @@ public final class ClientSelfCheck {
     private static int passed;
     private static int failed;
     private static CraftPlanScreen screen;
+    private static long smeltWait;
+    private static int ironBaseline;
+    private static boolean sawFurnaceLit;
 
     private ClientSelfCheck() {
     }
@@ -135,19 +143,41 @@ public final class ClientSelfCheck {
             case 4 -> {
                 if (!(client.gui.screen() instanceof CraftPlanScreen)) {
                     check(flowName() + " plan screen closed after confirm", true);
-                    flowIndex++;
-                    if (flowIndex < FLOW_RECIPE_IDS.length) {
-                        if (startFlow(client, flowIndex)) {
-                            stage = 1;
-                            waitTicks = 0;
+                    if (flowIndex == 1) {
+                        // smelting flow: wait for the bound furnace to really cook 2 iron ingots
+                        ironBaseline = client.player.getInventory().countItem(Items.IRON_INGOT);
+                        smeltWait = 0;
+                        sawFurnaceLit = false;
+                        stage = 5;
+                        waitTicks = 0;
+                    } else {
+                        flowIndex++;
+                        if (flowIndex < FLOW_RECIPE_IDS.length) {
+                            if (startFlow(client, flowIndex)) {
+                                stage = 1;
+                                waitTicks = 0;
+                            } else {
+                                finish(client);
+                            }
                         } else {
                             finish(client);
                         }
-                    } else {
-                        finish(client);
                     }
                 } else if (++waitTicks > 100) {
                     check(flowName() + " plan screen closed after confirm", false);
+                    finish(client);
+                }
+            }
+            case 5 -> {
+                smeltWait++;
+                var state = client.level.getBlockState(new BlockPos(8, 220, 10));
+                if (state.is(Blocks.FURNACE) && state.hasProperty(FurnaceBlock.LIT) && state.getValue(FurnaceBlock.LIT)) {
+                    sawFurnaceLit = true;
+                }
+                int now = client.player.getInventory().countItem(Items.IRON_INGOT);
+                if (now >= ironBaseline + 2 || smeltWait > 700) {
+                    check("smelt delivered 2 iron ingots to player", now >= ironBaseline + 2);
+                    check("bound furnace was lit while smelting", sawFurnaceLit);
                     finish(client);
                 }
             }

@@ -175,8 +175,9 @@ public final class CraftPlanner {
             noteFailure(FailType.TOO_COMPLEX, ItemStack.EMPTY, info.station, depth);
             return null;
         }
+        List<ItemStack> fuelUsed = new ArrayList<>();
         boolean fuelOk = switch (info.kind.fuelType) {
-            case COOKING -> ensureBurnTicks(cookingTicks(info) * crafts, depth);
+            case COOKING -> ensureBurnTicks(cookingTicks(info) * crafts, depth, fuelUsed);
             case BREWING -> true;
             case NONE -> true;
         };
@@ -203,7 +204,7 @@ public final class CraftPlanner {
             addRemainders(info, chosen, crafts);
         }
         cur.craftsBudget -= crafts;
-        cur.steps.add(new CraftPlan.Step(info, crafts, simulated.copy()));
+        cur.steps.add(new CraftPlan.Step(info, crafts, simulated.copy(), copyStacks(chosen), fuelUsed));
         return simulated;
     }
 
@@ -459,7 +460,12 @@ public final class CraftPlanner {
                         }
                     }
                     cur.craftsBudget -= crafts;
-                    cur.steps.add(new CraftPlan.Step(info, crafts, out.copy()));
+                    List<ItemStack> tInputs = new ArrayList<>();
+                    tInputs.add(inputOption.copyWithCount(1));
+                    if (k > 0) {
+                        tInputs.add(materialOption.copyWithCount(k));
+                    }
+                    cur.steps.add(new CraftPlan.Step(info, crafts, out.copy(), tInputs, List.of()));
                     return out;
                 }
             }
@@ -539,7 +545,15 @@ public final class CraftPlanner {
                         continue;
                     }
                     cur.craftsBudget -= crafts;
-                    cur.steps.add(new CraftPlan.Step(info, crafts, out.copy()));
+                    List<ItemStack> sInputs = new ArrayList<>();
+                    if (info.smithHasTemplate) {
+                        sInputs.add(template.copyWithCount(1));
+                    }
+                    sInputs.add(base.copyWithCount(1));
+                    if (info.smithHasAddition) {
+                        sInputs.add(addition.copyWithCount(1));
+                    }
+                    cur.steps.add(new CraftPlan.Step(info, crafts, out.copy(), sInputs, List.of()));
                     return out;
                 }
             }
@@ -585,8 +599,9 @@ public final class CraftPlanner {
             noteFailure(FailType.TOO_COMPLEX, ItemStack.EMPTY, info.station, depth);
             return null;
         }
+        List<ItemStack> fuelUsed = new ArrayList<>();
         Snapshot outer = snapshot();
-        if (!ensureBrewUses(crafts, depth)) {
+        if (!ensureBrewUses(crafts, depth, fuelUsed)) {
             restore(outer);
             return null;
         }
@@ -614,7 +629,8 @@ public final class CraftPlanner {
                     continue;
                 }
                 cur.craftsBudget -= crafts;
-                cur.steps.add(new CraftPlan.Step(info, crafts, out.copy()));
+                cur.steps.add(new CraftPlan.Step(info, crafts, out.copy(),
+                        List.of(input.copyWithCount(1), reagent.copyWithCount(1)), fuelUsed));
                 return out;
             }
         }
@@ -659,7 +675,7 @@ public final class CraftPlanner {
         }
     }
 
-    private boolean ensureBrewUses(int crafts, int depth) {
+    private boolean ensureBrewUses(int crafts, int depth, List<ItemStack> fuelUsed) {
         if (cur.brewUses >= crafts) {
             cur.brewUses -= crafts;
             return true;
@@ -672,6 +688,7 @@ public final class CraftPlanner {
                 return false;
             }
             cur.stock.remove(choice.key, 1);
+            fuelUsed.add(choice.key.prototype());
             cur.brewUses += choice.value;
             if (choice.remainder != null) {
                 cur.stock.add(ItemKey.of(choice.remainder), 1);
@@ -686,7 +703,7 @@ public final class CraftPlanner {
     // Fuel handling
     // ------------------------------------------------------------------
 
-    private boolean ensureBurnTicks(long ticks, int depth) {
+    private boolean ensureBurnTicks(long ticks, int depth, List<ItemStack> fuelUsed) {
         if (ticks <= 0) {
             return true;
         }
@@ -702,6 +719,7 @@ public final class CraftPlanner {
                 return false;
             }
             cur.stock.remove(choice.key, 1);
+            fuelUsed.add(choice.key.prototype());
             cur.fuelTicks += choice.value;
             if (choice.remainder != null) {
                 cur.stock.add(ItemKey.of(choice.remainder), 1);
@@ -874,6 +892,14 @@ public final class CraftPlanner {
         if (failure == null || depth > failure.depth || (depth == failure.depth && priority > failure.priority)) {
             failure = new Failure(type, item == null ? ItemStack.EMPTY : item.copy(), station, depth, priority);
         }
+    }
+
+    private static List<ItemStack> copyStacks(List<ItemStack> stacks) {
+        List<ItemStack> copy = new ArrayList<>(stacks.size());
+        for (ItemStack stack : stacks) {
+            copy.add(stack.copy());
+        }
+        return copy;
     }
 
     private static int ceilDiv(int a, int b) {

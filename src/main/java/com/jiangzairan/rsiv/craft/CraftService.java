@@ -267,11 +267,6 @@ public final class CraftService {
         run(player, request, false);
     }
 
-    /** Called when a timed job finishes (or for plans without timed steps): executes immediately. */
-    public static void handleNow(ServerPlayer player, RsiPayloads.CraftRequest request) {
-        run(player, request, true);
-    }
-
     private static void run(ServerPlayer player, RsiPayloads.CraftRequest request, boolean immediate) {
         ServerLevel level = player.level();
         NetworkData data = NetworkData.get(level.getServer());
@@ -315,11 +310,50 @@ public final class CraftService {
         if (!immediate) {
             long durationTicks = CraftTiming.durationTicks(plan, resolved.stationCounts());
             if (durationTicks > 0L) {
-                CraftJobManager.schedule(player, request, plan, durationTicks);
+                Stock buffer = extractForJob(storage, plan);
+                if (buffer == null) {
+                    fail(player, Component.translatable("rsi_vanilla.error.storage_changed"));
+                    return;
+                }
+                CraftJobManager.schedule(player, request, plan, buffer, durationTicks);
                 return;
             }
         }
         apply(player, storage, plan, OutputDestination.byOrdinal(request.destination()));
+    }
+
+    /**
+     * Takes all materials consumed by the plan out of storage right away (used for timed jobs
+     * so the chests decrease immediately and the items can be fed to the bound machines).
+     * Returns null (and rolls back) if storage no longer has everything.
+     */
+    private static Stock extractForJob(StorageView storage, CraftPlan plan) {
+        Stock buffer = new Stock();
+        List<Extracted> extracted = new ArrayList<>();
+        for (Map.Entry<ItemKey, Integer> entry : plan.before().view().entrySet()) {
+            int consumed = entry.getValue() - plan.after().count(entry.getKey());
+            if (consumed <= 0) {
+                continue;
+            }
+            int got = storage.extract(entry.getKey(), consumed);
+            if (got > 0) {
+                buffer.add(entry.getKey(), got);
+                extracted.add(new Extracted(entry.getKey(), got));
+            }
+            if (got < consumed) {
+                for (Extracted item : extracted) {
+                    int max = Math.max(1, item.key().prototype().getMaxStackSize());
+                    long left = item.count();
+                    while (left > 0L) {
+                        int chunk = (int) Math.min(left, max);
+                        storage.insert(item.key().prototype().copyWithCount(chunk));
+                        left -= chunk;
+                    }
+                }
+                return null;
+            }
+        }
+        return buffer;
     }
 
     private static void apply(ServerPlayer player, StorageView storage, CraftPlan plan, OutputDestination destination) {
