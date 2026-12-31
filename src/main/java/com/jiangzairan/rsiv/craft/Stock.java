@@ -32,10 +32,15 @@ public final class Stock {
     }
 
     public void add(ItemKey key, int amount) {
+        add(key, (long) amount);
+    }
+
+    public void add(ItemKey key, long amount) {
         if (amount <= 0) {
             return;
         }
-        counts.merge(key, amount, Integer::sum);
+        long total = counts.getOrDefault(key, 0) + amount;
+        counts.put(key, (int) Math.min(Integer.MAX_VALUE, total));
     }
 
     public void add(ItemStack stack) {

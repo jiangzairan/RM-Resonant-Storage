@@ -439,6 +439,19 @@ public final class SelfTest {
                     && shulkerOut.getCount() == 4 && countShulker(sourceBox, Items.OAK_LOG) == 1);
         }
 
+        // --- unlimited craft count: previously capped at 256, now 300+ works ---
+        clearAll();
+        put(chest, new ItemStack(Items.OAK_LOG, 64), new ItemStack(Items.OAK_LOG, 64),
+                new ItemStack(Items.OAK_LOG, 64));
+        RsiPayloads.PlanResponse big = CraftService.buildPlan(level, index, stations, storage, stick, 300,
+                List.of(), new ItemStack(Items.STICK), 21, Identifier.parse("minecraft:stick"),
+                Identifier.parse("minecraft:crafting"));
+        check("plan preview 300 crafts ok", big.ok() && big.crafts() == 300 && big.totalCrafts() == 1200L);
+        check("plan preview 300 max crafts", big.maxCrafts() == 384);
+        check("plan preview 300 materials", big.materials().size() == 1
+                && big.materials().get(0).stack().getItem() == Items.OAK_LOG
+                && big.materials().get(0).needed() == 150);
+
         // --- smithing table is part of the plan preview as well ---
         clearAll();
         put(chest, new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 1),

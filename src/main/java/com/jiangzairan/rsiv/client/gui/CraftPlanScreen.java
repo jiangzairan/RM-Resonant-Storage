@@ -112,7 +112,7 @@ public final class CraftPlanScreen extends Screen {
         minusButton = addRenderableWidget(Button.builder(Component.literal("-"), b -> adjustCount(-1))
                 .bounds(px + 42, countY, 18, 18).build());
         countBox = new EditBox(this.font, px + 62, countY, 44, 18, Component.translatable("rsi_vanilla.plan.count"));
-        countBox.setMaxLength(3);
+        countBox.setMaxLength(9);
         countBox.setResponder(this::onCountEdited);
         updatingBox = true;
         countBox.setValue(String.valueOf(desiredCrafts));
@@ -187,7 +187,7 @@ public final class CraftPlanScreen extends Screen {
         if (updatingBox) {
             return;
         }
-        if (text == null || text.isEmpty() || text.length() > 3) {
+        if (text == null || text.isEmpty() || text.length() > 9) {
             return;
         }
         int value;
@@ -286,8 +286,8 @@ public final class CraftPlanScreen extends Screen {
         return desiredCrafts;
     }
 
-    public int debugTotalCount() {
-        return response != null ? response.totalCrafts() : 0;
+    public long debugTotalCount() {
+        return response != null ? response.totalCrafts() : 0L;
     }
 
     public int debugMaxCrafts() {

@@ -21,7 +21,7 @@ import java.util.UUID;
 
 public class RsiVanillaMod implements ModInitializer {
     public static final String MOD_ID = "rsi_vanilla";
-    public static final Logger LOGGER = LoggerFactory.getLogger("RM Resonant Storage");
+    public static final Logger LOGGER = LoggerFactory.getLogger("Resonant Storage");
 
     private static final Map<UUID, Identifier> LAST_DIMENSION = new HashMap<>();
     private static int tickCounter;
@@ -76,6 +76,6 @@ public class RsiVanillaMod implements ModInitializer {
         if (Boolean.getBoolean("rsi.selftest")) {
             com.jiangzairan.rsiv.dev.SelfTest.register();
         }
-        LOGGER.info("RM Resonant Storage initialized: bind vanilla containers and workstations, then craft from JEI.");
+        LOGGER.info("Resonant Storage initialized: bind vanilla containers and workstations, then craft from JEI.");
     }
 }

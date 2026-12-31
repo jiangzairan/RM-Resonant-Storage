@@ -196,8 +196,7 @@ public final class CraftService {
                 leftovers.add(new RsiPayloads.MaterialInfo(entry.getKey().prototype(), delta, before));
             }
         }
-        long total = (long) plan.rootResult().getCount() * plan.rootCrafts();
-        int totalCrafts = (int) Math.min(Integer.MAX_VALUE, total);
+        long totalCrafts = (long) plan.rootResult().getCount() * plan.rootCrafts();
         return new RsiPayloads.PlanResponse(seq, recipeId, categoryId, extras, crafts, hint, true,
                 RsiPayloads.PlanResponse.FAIL_NONE, ItemStack.EMPTY, -1, plan.rootResult().copyWithCount(1),
                 totalCrafts, maxCrafts, shulkerCount, storage.canInsertIntoShulkers(plan.rootResult()),
@@ -206,20 +205,42 @@ public final class CraftService {
 
     private static int computeMaxCrafts(ServerLevel level, RecipeIndex index, Set<StationKind> stations,
                                         RecipeInfo root, List<ItemStack> extras, ItemStack hint, Stock initial) {
-        int low = 1;
-        int high = MAX_UI_CRAFTS;
-        int best = 0;
-        while (low <= high) {
-            int mid = (low + high) >>> 1;
-            CraftPlanner probe = new CraftPlanner(level, index, stations);
-            if (probe.planExact(root, mid, extras, hint, initial) != null) {
-                best = mid;
-                low = mid + 1;
-            } else {
-                high = mid - 1;
+        // Exponential probe followed by binary search: works without a small fixed ceiling.
+        if (!canCraft(level, index, stations, root, extras, hint, initial, 1)) {
+            return 0;
+        }
+        int best = 1;
+        int bound = 1;
+        while (best < MAX_UI_CRAFTS) {
+            int next = (int) Math.min((long) MAX_UI_CRAFTS, (long) bound * 2L);
+            if (next <= best) {
+                break;
             }
+            if (canCraft(level, index, stations, root, extras, hint, initial, next)) {
+                best = next;
+                bound = next;
+                continue;
+            }
+            int low = best + 1;
+            int high = next - 1;
+            while (low <= high) {
+                int mid = low + ((high - low) >>> 1);
+                if (canCraft(level, index, stations, root, extras, hint, initial, mid)) {
+                    best = mid;
+                    low = mid + 1;
+                } else {
+                    high = mid - 1;
+                }
+            }
+            return best;
         }
         return best;
+    }
+
+    private static boolean canCraft(ServerLevel level, RecipeIndex index, Set<StationKind> stations, RecipeInfo root,
+                                    List<ItemStack> extras, ItemStack hint, Stock initial, int crafts) {
+        CraftPlanner probe = new CraftPlanner(level, index, stations);
+        return probe.planExact(root, crafts, extras, hint, initial) != null;
     }
 
     private static int failCode(CraftPlanner.Failure failure) {

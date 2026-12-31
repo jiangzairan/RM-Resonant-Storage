@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "rsi_vanilla",
   "version": "${version}",
-  "name": "RM Resonant Storage",
+  "name": "Resonant Storage",
   "description": "Resonant Storage for vanilla Minecraft: bind chests and all vanilla workstations, then plan and craft any recipe from JEI with custom craft amounts, recursive crafting and shulker box support. Independent project, not affiliated with RS Integration.",
   "authors": [
     "jiangzairan"

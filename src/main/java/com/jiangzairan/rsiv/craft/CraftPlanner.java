@@ -58,8 +58,8 @@ public final class CraftPlanner {
     }
 
     public static final int MAX_DEPTH = 14;
-    public static final int MAX_CRAFTS = 2048;
-    public static final int MAX_ROOT_CRAFTS = 256;
+    /** Practical "unlimited" craft count ceiling (one hundred million operations). */
+    public static final int MAX_ROOT_CRAFTS = 100_000_000;
     public static final int MAX_OPTIONS = 24;
     public static final int MAX_TRANSMUTE_ATTEMPTS = 96;
     private static final boolean DEBUG = Boolean.getBoolean("rsi.debug");
@@ -80,14 +80,14 @@ public final class CraftPlanner {
         final Set<Item> active = new HashSet<>();
         long fuelTicks;
         int brewUses;
-        int craftsBudget = MAX_CRAFTS;
+        long craftsBudget;
 
         State(Stock stock) {
             this.stock = stock;
         }
     }
 
-    private record Snapshot(Stock stock, int stepsSize, long fuelTicks, int brewUses, int craftsBudget) {
+    private record Snapshot(Stock stock, int stepsSize, long fuelTicks, int brewUses, long craftsBudget) {
     }
 
     public CraftPlanner(ServerLevel level, RecipeIndex index, Set<StationKind> stations) {
@@ -107,6 +107,7 @@ public final class CraftPlanner {
         this.burnCache.clear();
         this.brewUsesCache.clear();
         State state = new State(initialStock.copy());
+        state.craftsBudget = Math.min(4_000_000_000L, Math.max(4096L, (long) Math.max(crafts, 1) * 64L));
         this.cur = state;
         Stock before = initialStock.copy();
         if (!stations.contains(root.station)) {
@@ -158,7 +159,7 @@ public final class CraftPlanner {
         if (result == null) {
             return false;
         }
-        int leftover = crafts * result.getCount() - missing;
+        long leftover = (long) crafts * result.getCount() - missing;
         if (leftover > 0) {
             cur.stock.add(ItemKey.of(result), leftover);
         }
@@ -386,7 +387,7 @@ public final class CraftPlanner {
         if (out == null) {
             return false;
         }
-        int leftover = cur.steps.get(cur.steps.size() - 1).crafts() * out.getCount() - missing;
+        long leftover = (long) cur.steps.get(cur.steps.size() - 1).crafts() * out.getCount() - missing;
         if (leftover > 0) {
             cur.stock.add(ItemKey.of(out), leftover);
         }
@@ -445,7 +446,7 @@ public final class CraftPlanner {
                     Snapshot snapshot = snapshot();
                     boolean ok = solve(inputOption.copyWithCount(1), crafts, depth + 1);
                     if (ok && k > 0) {
-                        ok = solve(materialOption.copyWithCount(1), crafts * k, depth + 1);
+                        ok = solve(materialOption.copyWithCount(1), (int) Math.min(Integer.MAX_VALUE, (long) crafts * k), depth + 1);
                     }
                     if (!ok) {
                         restore(snapshot);
@@ -454,7 +455,7 @@ public final class CraftPlanner {
                     NonNullList<ItemStack> remaining = recipe.getRemainingItems(input);
                     for (ItemStack stack : remaining) {
                         if (!stack.isEmpty()) {
-                            cur.stock.add(stack.copyWithCount(stack.getCount() * crafts));
+                            cur.stock.add(ItemKey.of(stack), (long) stack.getCount() * crafts);
                         }
                     }
                     cur.craftsBudget -= crafts;
@@ -476,7 +477,7 @@ public final class CraftPlanner {
             return false;
         }
         int crafts = cur.steps.get(cur.steps.size() - 1).crafts();
-        int leftover = crafts * out.getCount() - missing;
+        long leftover = (long) crafts * out.getCount() - missing;
         if (leftover > 0) {
             cur.stock.add(ItemKey.of(out), leftover);
         }
@@ -561,7 +562,7 @@ public final class CraftPlanner {
         if (result == null) {
             return false;
         }
-        int leftover = crafts * result.getCount() - missing;
+        long leftover = (long) crafts * result.getCount() - missing;
         if (leftover > 0) {
             cur.stock.add(ItemKey.of(result), leftover);
         }
@@ -839,7 +840,7 @@ public final class CraftPlanner {
         }
         for (ItemStack stack : remaining) {
             if (!stack.isEmpty()) {
-                cur.stock.add(stack.copyWithCount(stack.getCount() * crafts));
+                cur.stock.add(ItemKey.of(stack), (long) stack.getCount() * crafts);
             }
         }
     }
