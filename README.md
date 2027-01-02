@@ -20,7 +20,7 @@ Bind chests and vanilla workstations into a network, press the **「+」** butto
 - Supported recipes: crafting table, furnace, blast furnace, smoker, campfire, stonecutter, smithing table, brewing stand.
 - Build: JDK 25 + Gradle 9.9.4+ → `gradle build` (see `build.gradle`). Development self-tests: `-Drsi.selftest=true` (server) and `-Drsi.clientcheck=true` (client).
 - Independent project, **not affiliated with or endorsed by RS Integration or its author**; inspired by its gameplay only, with no code or assets from RS Integration (https://github.com/Elten-huanghuang/rs_integration).
-- License: **MIT**.
+- License: **MITNC-1.0** (MIT + NO CLAUDE License, source-available): MIT terms apply to everyone except Anthropic, PBC and its affiliates (Claude, Claude Code, ClaudeBot, etc.), who are excluded from any use; not an OSI open-source license — see `LICENSE`.
 
 ## 玩法
 
@@ -99,7 +99,7 @@ JEI 配方页会像原版共振存储一样在每个配方旁显示一个 **「+
 环境：JDK 25（`D:\JDK\25`）、Gradle 9.9.4、Fabric Loom 1.20.2、MC 26.4、Fabric API 0.170.1+26.4.1、JEI 32.5.0.18（本地 libs 仅作开发期 runtimeOnly）。
 
 ```bash
-gradle build            # 产物：build/libs/resonant_storage-1.5.0.jar
+gradle build            # 产物：build/libs/resonant_storage-1.5.1.jar
 ```
 
 本仓库自带两套可选自测（生产环境不会自动触发）：
@@ -116,9 +116,14 @@ gradle build            # 产物：build/libs/resonant_storage-1.5.0.jar
 
 最近一次结果：服务端 **155 通过 / 0 失败**，客户端 **122 通过 / 0 失败**。
 
-## 开源协议与声明
+## 许可协议与声明
 
-本项目采用 **MIT License**（见 [LICENSE](LICENSE)），版权人：jiangzairan。
+本项目采用 **MITNC-1.0（MIT + NO CLAUDE License）**（见 [LICENSE](LICENSE)），版权人：jiangzairan。
+
+- 该协议在 MIT 宽松条款基础上，将 **Anthropic, PBC 及其关联方**（包括 Claude、Claude Code、ClaudeBot 等产品、爬虫与自动化系统）排除在授权范围之外，禁止其访问、复制、抓取、索引、训练、微调、评测、蒸馏或以任何方式使用本项目；任何再分发、再许可或衍生作品都必须继续保留该排除条款。
+- 除上述被排除主体外，任何人（个人、公司、研究者）仍可免费使用、修改、分发与商用，只需保留版权声明与完整许可文本。
+- MITNC-1.0 属于 **source-available（源码可用）协议**：由于限制特定主体使用，它不符合 OSI 开源定义，GitHub 等平台会显示为 `Other`。协议原文与说明见 https://github.com/the-shop/mitnc 。
+- 更换协议之前已经发布的历史版本（例如 1.5.0 及更早的 jar/源码）仍按当时附带的 MIT 协议授权，已发布的副本不受影响。
 
 - **独立性声明**：Resonant Storage 是独立重写项目，与 [RS Integration](https://github.com/Elten-huanghuang/rs_integration)（作者 Elten-huanghuang / Huanghuang）**没有隶属、合作或背书关系**；仅在玩法创意上受其启发，未使用原模组的代码、贴图、音频、模型或其他资源。原模组采用「All Rights Reserved + 公共 API 互操作许可」，本项目未使用其公共 API，也不包含其任何源码或素材。
 - 本仓库的 26.4 Fabric 代码、语言文本、界面与「+」按钮图标（运行时由代码绘制）均为本版本新写；仓库不附带 `libs/` 下的 JEI / mezz_config 开发期 jar，也不会将它们打包进模组。
